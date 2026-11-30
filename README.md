@@ -36,8 +36,13 @@ dependencies between modules as ribbons. Click a folder's heading to fold it
 into one box, and click a folded folder to open it again. Click the **▸** on a
 module to open it into its classes and functions, and on a class to show its
 methods; ribbons then attach to whatever is showing. Large projects start with
-their side folders (such as `tests/`) and deepest folders folded. Folding and
-opening in the **Files** and **Changes** trees does the same to the map.
+their side folders (such as `tests/`) and deepest folders folded.
+
+The map, the **Files** and **Changes** trees, the code panel and the
+dependency panel share one state: what is folded or open, what you are
+watching and what you have picked. Opening a module in a tree opens it on the
+map and lists its classes, functions and constants in the tree; clicking a box
+on the map marks it in the tree.
 
 - **Each folder is laid out on its own.** Its modules and subfolders sit in
   columns by how they depend on each other, so opening or folding a box only
@@ -59,14 +64,21 @@ opening in the **Files** and **Changes** trees does the same to the map.
 - **Hover** over a module or folder to light up its ribbons; the rest fade.
   **Click** a module to keep them lit and to read its code in the panel
   below. Click the background to let go.
-- **Hover over a ribbon** to see the dependencies it is made of. Click it to
-  zoom to both ends.
-- **Open a module from the left panel** to show only the modules it uses or
-  is used by. **✕ Show all** brings the rest back.
+- **Click a function or method** to open it as a blueprint.
+- **The eye** beside a folder, module or class, on the map or in a tree,
+  shows only what it depends on and what uses it, in the trees and on the
+  map. Press it again, or the note beside the breadcrumbs, to see everything.
+- **Hover over a ribbon** to see the dependencies it is made of in the
+  panel below. Click it to keep them there and zoom to both ends.
+- **The Used by and Uses lists** in the panel light up their ribbon on the
+  map as you hover over them. Click one to pick that connection, as if you
+  had clicked its ribbon.
 - **Libraries** share one box. Click it to open it into one box per library.
 
 The code panel under the map shows the code of the module you clicked, folded
-to its classes and functions.
+to its classes and functions. Click a folded constant, docstring or block of
+imports to unfold it there; click a class to open it and a function to open
+its blueprint.
 
 ### Filters
 
@@ -113,8 +125,11 @@ blueprints.
 - **A white line** marks where the order of steps matters.
 - **⧉ on a call** unfolds the called function in place. **Go into** makes it
   the whole view.
-- **Hover over a wire** to see both ends and its full type. **Click it** to
-  zoom out until both ends fit on screen.
+- **Hover over a wire** to see both ends and its full type in the panel
+  below. **Click it** to keep them there and zoom out until both ends fit on
+  screen.
+- **Click a node** to list its inputs and outputs in the panel, with the node
+  each one comes from or goes to. Click one to go to that node.
 - **Nodes read like the code.** A node has no title: its body is its code,
   laid out one part per row, such as `len(`, the argument, then `)`. Each
   input sits on the left edge, labelled with the value it reads or its
@@ -152,8 +167,8 @@ them.
 
 - Press `/` to find any file, class or function.
 - Click a folder, file, class or function in the left panel to go to it.
-  The ▸ arrow beside a folder opens or folds it, in the panel and on the map
-  together: both trees always show the same folders open.
+  The ▸ arrow beside a folder, file or class opens or folds it, in the panel
+  and on the map together: both trees always show the same things open.
 - When you hover over something, lines that lead off screen get a marker on
   the edge of the view. Click a marker to glide there.
 - The **Code** tab hides, shows or resizes the code panel.
@@ -402,6 +417,9 @@ a table of its builtins, operators and type names.
 poetry run mypy .
 poetry run pytest tests
 ```
+
+`tests/test_ui.py` drives the app in Chromium with Playwright. Install the
+browser once with `poetry run playwright install chromium`.
 
 To measure how straight the wires are, open a project, paste
 [dev/layout-stats.js](dev/layout-stats.js) into the browser console, and

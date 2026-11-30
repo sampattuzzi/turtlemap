@@ -1,14 +1,16 @@
-import { boundsOf, overlaps, pathBox, placeCard, setCulled } from '../canvas/scene.js';
-import { DIFF, KIND_ORDER, net } from '../core/data.js';
+import { boundsOf, overlaps, pathBox, setCulled } from '../canvas/scene.js';
+import { DIFF, net } from '../core/data.js';
 import { el, svg } from '../core/dom.js';
-import { combinedDiff, diffBadge, moduleFileName, moduleNodeOf, netLabel, plural } from './boxes.js';
+import { combinedDiff, diffBadge, eyeButton, moduleFileName, netLabel, plural, refOf } from './boxes.js';
 import { FOLDER_HEAD, layOutRibbons, ribbonGraph } from './hierarchy.js';
 export const LIBRARIES = 'libraries';
 const OPENABLE = new Set(['module', 'class']);
+const WATCHABLE = new Set(['package', 'module', 'class', 'library', 'libmodule']);
+const CALLABLE = new Set(['function', 'method']);
 const SCENE_PAD = 40;
-export function buildPackageScene(entry, ctx, filter = null) {
+export function buildPackageScene(state, ctx, filter = null) {
   const N = net();
-  const tree = visibleTree(N, entry.folded, entry.open || new Set(), filter);
+  const tree = visibleTree(N, state.folded, state.open, filter);
   const edges = shownEdges(N, tree);
   const scene = new PackageScene(N, ctx, tree);
   scene.measureLeaves();
@@ -30,9 +32,11 @@ class PackageScene {
     this.effective = new Set(tree.open);
     this.drawn = [];
     this.pinned = null;
+    this.pinnedLink = null;
     this.hovered = null;
-    this.card = null;
-    this.cardKey = '';
+    this.between = null;
+    this.under = null;
+    this.underKey = '';
     this.hotCache = new Map();
   }
   measureLeaves() {
@@ -65,7 +69,7 @@ class PackageScene {
     this.shift = { dx, dy };
     this.drawLines(G, result);
     this.listen();
-    this.pin(this.ctx.selectedId ? this.ctx.selectedId() : null);
+    this.pin(this.ctx.selectedId ? this.ctx.selectedId() : null, this.ctx.selectedLink ? this.ctx.selectedLink() : null);
   }
   drawLines(G, result) {
     const hues = packageHues(G, new Set(result.ribbons.map((r) => r.group.id)));
@@ -77,7 +81,7 @@ class PackageScene {
     }
     for (const r of result.ribbons) {
       if (!groups.has(r.group.id)) groups.set(r.group.id, svg('g', { class: 'pd-group' }));
-      const path = svg('path', { d: r.d, class: `pd-ribbon${diffClass(r.edge.link)}` });
+      const path = svg('path', { d: r.d, class: `pd-ribbon${diffClass(r.edge.link)}`, 'data-link': r.edge.link.key });
       path.style.setProperty('--hue-fill', hues.get(r.group.id));
       groups.get(r.group.id).append(path);
       this.addDrawn(r.edge, [path], r.centre, hits, hues.get(r.group.id));
@@ -85,7 +89,7 @@ class PackageScene {
     this.svg.append(backs, ...groups.values(), hits);
   }
   addDrawn(edge, parts, centre, hits, colour) {
-    const hit = svg('path', { d: centre, class: 'rel-hit', 'data-drawn': this.drawn.length });
+    const hit = svg('path', { d: centre, class: 'rel-hit', 'data-drawn': this.drawn.length, 'data-link': edge.link.key });
     hits.append(hit);
     this.drawn.push({ link: edge.link, parts, hit, colour });
   }
@@ -96,25 +100,30 @@ class PackageScene {
       if (hit) { this.hoverLines(e); return; }
       const box = e.target.closest('.nb');
       const id = box && (box.classList.contains('leaf') || e.target.closest('.nhead')) ? box.dataset.id : null;
-      if (id !== this.hovered) { this.hovered = id; this.dropCard(); this.highlight(); }
+      if (id !== this.hovered) { this.hovered = id; this.dropLines(); this.highlight(); }
     });
     host.addEventListener('mousemove', (e) => { if (e.target.closest('.rel-hit')) this.hoverLines(e); });
-    host.addEventListener('mouseout', (e) => { if (e.target.closest('.rel-hit') && !(e.relatedTarget instanceof Element && e.relatedTarget.closest('.rel-hit'))) { this.dropCard(); this.highlight(); } });
-    host.addEventListener('mouseleave', () => { this.hovered = null; this.dropCard(); this.highlight(); });
+    host.addEventListener('mouseout', (e) => { if (e.target.closest('.rel-hit') && !(e.relatedTarget instanceof Element && e.relatedTarget.closest('.rel-hit'))) { this.dropLines(); this.highlight(); } });
+    host.addEventListener('mouseleave', () => { this.hovered = null; this.dropLines(); this.highlight(); });
     host.addEventListener('click', (e) => {
       const hit = e.target.closest('.rel-hit');
-      if (!hit || !this.ctx.followArrow) return;
+      if (!hit || !this.ctx.followLink) return;
       e.stopPropagation();
-      this.dropCard();
       const d = this.drawn[+hit.dataset.drawn];
-      this.ctx.followArrow([d.link.a.id, d.link.b.id]);
+      this.dropLines();
+      this.ctx.followLink(d.link.a.id, d.link.b.id);
     });
   }
-  pin(id) {
+  pin(id, link = null) {
     this.pinned = id && (this.N.nodes.has(id) || id === LIBRARIES) ? id : null;
+    this.pinnedLink = link;
     for (const box of this.el.querySelectorAll('.nb.pinned')) box.classList.remove('pinned');
     const shown = this.pinned ? this.shownBoxOf(this.pinned) : null;
     if (shown) this.netRects.get(shown).el.classList.add('pinned');
+    this.highlight();
+  }
+  hoverBetween(a, b) {
+    this.between = a && b ? this.hotBetween(a, b) : null;
     this.highlight();
   }
   shownBoxOf(id) {
@@ -124,11 +133,13 @@ class PackageScene {
   }
   inside(focus, id) { return focus === LIBRARIES ? isLibraryPart(this.N, id) : this.N.contains(focus, id); }
   highlight() {
-    const focus = this.hovered || this.pinned;
-    this.el.classList.toggle('has-hot', Boolean(focus));
-    const hot = focus ? this.hotFor(focus) : new Set();
+    if (this.under) return;
+    const focus = this.hovered || (this.pinnedLink ? null : this.pinned);
+    const link = !this.hovered && this.pinnedLink;
+    const hot = this.between || (focus ? this.hotFor(focus) : link ? this.hotBetween(link.a, link.b) : new Set());
+    this.el.classList.toggle('has-hot', Boolean(focus || link || this.between));
     this.drawn.forEach((d, i) => heat(d, hot.has(i)));
-    if (this.onHot) this.onHot(focus ? this.endsFor(focus, hot) : null);
+    if (this.onHot) this.onHot(focus && !this.between ? this.endsFor(focus, hot) : null);
   }
   hotFor(focus) {
     if (!this.hotCache.has(focus)) {
@@ -138,6 +149,12 @@ class PackageScene {
       this.hotCache.set(focus, hot);
     }
     return this.hotCache.get(focus);
+  }
+  hotBetween(a, b) {
+    const hot = new Set();
+    const across = (e) => (this.inside(a, e.from) && this.inside(b, e.to)) || (this.inside(b, e.from) && this.inside(a, e.to));
+    this.drawn.forEach((d, i) => { if (d.link.atoms.some(across)) hot.add(i); });
+    return hot;
   }
   endsFor(focus, hot) {
     const near = this.netRects.get(this.shownBoxOf(focus));
@@ -152,20 +169,20 @@ class PackageScene {
   hoverLines(e) {
     const under = document.elementsFromPoint(e.clientX, e.clientY).filter((x) => x.classList.contains('rel-hit') && this.svg.contains(x)).map((x) => this.drawn[+x.dataset.drawn]);
     const key = under.map((d) => d.link.key).join(' ');
-    if (key !== this.cardKey) {
-      this.dropCard();
-      if (!under.length) return;
-      this.cardKey = key;
-      this.el.classList.add('has-hot');
-      this.drawn.forEach((d) => heat(d, under.includes(d)));
-      this.card = edgeCardEl(under.map((d) => d.link));
-      document.body.append(this.card);
-    }
-    if (this.card) placeCard(this.card, e);
+    if (key === this.underKey) return;
+    this.dropLines();
+    if (!under.length) return;
+    this.underKey = key;
+    this.under = under;
+    this.el.classList.add('has-hot');
+    this.drawn.forEach((d) => heat(d, under.includes(d)));
+    if (this.ctx.previewLinks) this.ctx.previewLinks(under.map((d) => ({ a: d.link.a.id, b: d.link.b.id })));
   }
-  dropCard() {
-    if (this.card) { this.card.remove(); this.card = null; }
-    this.cardKey = '';
+  dropLines() {
+    if (!this.under) return;
+    this.under = null;
+    this.underKey = '';
+    if (this.ctx.previewLinks) this.ctx.previewLinks(null);
   }
   cull(view) {
     for (const r of this.netRects.values()) setCulled(r.el, r, !overlaps(r, view));
@@ -268,22 +285,34 @@ function leafEl(v, ctx) {
   const { name, count, stripe } = boxText(n);
   const title = folded ? `${name} · ${count} · click to open` : n.kind === 'library' ? `${n.name} · library` : n.path || name;
   const chevron = openable ? el('button', { class: 'chev', title: `Show what is inside ${name}` }, '▸') : folded ? el('span', { class: 'chev' }, '▸') : null;
-  const box = el('div', { class: `nb leaf pd-leaf k-${n.kind}${n.faded ? ' faded' : ''}${n.diff ? ` diff-${n.diff}` : ''}`, 'data-id': n.id, style: `--stripe: var(${stripe})`, title },
+  const callable = CALLABLE.has(n.kind) && n.sym;
+  const box = el('div', { class: `nb leaf pd-leaf k-${n.kind}${n.faded ? ' faded' : ''}${n.diff ? ` diff-${n.diff}` : ''}${callable ? ' opens-blueprint' : ''}`, 'data-id': n.id, style: `--stripe: var(${stripe})`, title: callable ? `${title} · click to open its blueprint` : title },
     chevron,
     diffBadge(n.diff),
     n.kind === 'library' ? el('span', { class: 'stereo' }, '«library»') : null,
     el('span', { class: 'pd-name' }, name),
-    folded ? el('span', { class: 'udim' }, count) : null);
-  box.addEventListener('click', (e) => { e.stopPropagation(); ctx.select(n.id); if (folded) ctx.toggle(n.id); });
+    folded ? el('span', { class: 'udim' }, count) : null,
+    watchEye(n, ctx));
+  box.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (callable) { ctx.go(refOf(n.sym)); return; }
+    ctx.select(n.id);
+    if (folded) ctx.toggle(n.id);
+  });
   if (openable) chevron.addEventListener('click', (e) => { e.stopPropagation(); ctx.select(n.id); ctx.toggle(n.id); });
   return box;
 }
 function folderEl(n, ctx) {
   const { name, stripe } = boxText(n);
   const box = el('div', { class: `nb open pd-folder k-${n.kind}${n.diff ? ` diff-${n.diff}` : ''}`, 'data-id': n.id, style: `--hc: var(${stripe})` },
-    el('div', { class: 'nhead', title: 'Fold this into one box' }, el('span', { class: 'chev' }, '▾'), diffBadge(n.diff), el('span', { class: 'ntitle' }, name)));
+    el('div', { class: 'nhead', title: 'Fold this into one box' }, el('span', { class: 'chev' }, '▾'), diffBadge(n.diff), el('span', { class: 'ntitle' }, name), watchEye(n, ctx)));
   box.firstChild.addEventListener('click', (e) => { e.stopPropagation(); ctx.select(n.id); ctx.toggle(n.id); });
   return box;
+}
+function watchEye(n, ctx) {
+  const id = n.kind === 'libraries' ? null : n.id;
+  if (!id || !WATCHABLE.has(n.kind) || !ctx.watch) return null;
+  return eyeButton(id, ctx.watched(), ctx.watch);
 }
 function boxText(n) {
   if (n.kind === 'package') return { name: `${n.name}/`, count: plural(moduleCount(n), 'module'), stripe: '--h-pkg' };
@@ -322,19 +351,4 @@ function packageHues(G, wanted) {
     out.set(n.id, `light-dark(oklch(${(0.6 + lift).toFixed(3)} 0.14 ${h}), oklch(${(0.74 + lift).toFixed(3)} 0.14 ${h}))`);
   });
   return out;
-}
-function edgeCardEl(links) {
-  const ordered = [...links].sort((p, q) => q.atoms.length - p.atoms.length);
-  const shown = ordered.slice(0, 3);
-  return el('div', { class: 'edge-card' }, shown.map((link, i) => edgeCardSection(link, shown.length > 1 ? 6 : 12, i > 0)),
-    ordered.length > shown.length ? el('div', { class: 'udim' }, `and ${ordered.length - shown.length} more ribbons here`) : null);
-}
-function edgeCardSection(link, limit, divided) {
-  const rows = link.atoms.slice(0, limit);
-  const kindsOf = (e) => [...e.kinds].sort((p, q) => KIND_ORDER.indexOf(p) - KIND_ORDER.indexOf(q));
-  const atomLabel = (id, end) => { const home = moduleNodeOf(id); return home && home.id !== id && home.id !== end.id ? `${moduleFileName(home)} › ${netLabel(id)}` : netLabel(id); };
-  return el('div', { class: `edge-card-section${divided ? ' divided' : ''}` },
-    el('div', { class: 'edge-card-head' }, el('b', {}, `${netLabel(link.a.id)} → ${netLabel(link.b.id)}`), el('span', { class: 'udim' }, link.atoms.length === 1 ? '1 dependency' : `${link.atoms.length} dependencies`)),
-    el('div', { class: 'edge-card-rows' }, rows.map((e) => [el('span', {}, atomLabel(e.from, link.a)), el('span', { class: 'udim' }, '→'), el('span', {}, atomLabel(e.to, link.b)), el('span', { class: 'edge-kind', style: `color:var(--rel-${kindsOf(e)[0]})` }, diffBadge(e.diff), kindsOf(e).join(' · '))])),
-    link.atoms.length > rows.length ? el('div', { class: 'udim' }, `and ${link.atoms.length - rows.length} more`) : null);
 }

@@ -1,0 +1,373 @@
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from textwrap import dedent
+from typing import Iterator
+
+import pytest
+from playwright.sync_api import Browser, Locator, Page, expect, sync_playwright
+
+from turtlemap.projects.host import ProjectHost
+from turtlemap.projects.seen import SeenStore
+from turtlemap.review.comments import CommentStore
+from turtlemap.web.server import start_server
+
+TOKEN = "ui-token"
+
+SHOP = {
+    "shop/__init__.py": "",
+    "shop/pricing.py": '''
+        """Prices for the shop.
+
+        Kept in one place."""
+        RATES = {
+            "plain": 1,
+            "gold": 2,
+        }
+
+
+        class Price:
+            def total(self, count: int) -> int:
+                return count * RATES["plain"]
+
+
+        def cheapest(prices: list[Price]) -> Price:
+            return min(prices, key=lambda price: price.total(1))
+    ''',
+    "shop/orders.py": """
+        from shop.pricing import Price, cheapest
+
+
+        class Order:
+            def __init__(self, price: Price) -> None:
+                self.price = price
+
+            def cost(self) -> int:
+                return self.price.total(2)
+
+
+        def best(prices: list[Price]) -> Price:
+            choice = cheapest(prices)
+            return choice
+    """,
+    "shop/report.py": """
+        from shop.orders import Order
+
+
+        def summary(order: Order) -> str:
+            return str(order.cost())
+    """,
+    "notes/text.py": """
+        def shout(words: str) -> str:
+            return words.upper()
+    """,
+}
+
+PRICING = "mod:shop/pricing.py"
+ORDERS = "mod:shop/orders.py"
+REPORT = "mod:shop/report.py"
+NOTES = "mod:notes/text.py"
+
+
+@dataclass
+class Site:
+    address: str
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Site]:
+    home = tmp_path_factory.mktemp("ui")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("XDG_CONFIG_HOME", str(home / "config"))
+        patch.setenv("XDG_CACHE_HOME", str(home / "cache"))
+        project = make_files(home / "project", SHOP)
+        host = ProjectHost(cache_dir=home / "host-cache")
+        server = start_server(
+            host,
+            TOKEN,
+            seen_store=SeenStore(home / "seen"),
+            comment_store=CommentStore(home / "comments"),
+        )
+        host.open(project)
+        deadline = time.monotonic() + 20
+        while not host.status()["ready"]:
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        yield Site(f"http://127.0.0.1:{server.server_address[1]}/?t={TOKEN}")
+        server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    with sync_playwright() as playwright:
+        launched = playwright.chromium.launch()
+        yield launched
+        launched.close()
+
+
+@pytest.fixture
+def page(site: Site, browser: Browser) -> Iterator[Page]:
+    context = browser.new_context(viewport={"width": 1500, "height": 950})
+    opened = context.new_page()
+    errors: list[str] = []
+    opened.on("pageerror", lambda error: errors.append(str(error)))
+    opened.goto(site.address)
+    opened.wait_for_selector(".package-scene")
+    yield opened
+    context.close()
+    assert errors == []
+
+
+def test_watching_a_module_in_the_files_tree_shows_only_its_links_in_the_tree_and_on_the_map(
+    page: Page,
+) -> None:
+    tree_row(page, PRICING).locator(".eye").click()
+
+    expect_shown(page, [PRICING, ORDERS], hidden=[REPORT, NOTES])
+    expect(map_box(page, PRICING).locator(".eye.on")).to_have_count(1)
+
+
+def test_turning_the_eye_off_on_the_map_shows_everything_in_the_tree_again(
+    page: Page,
+) -> None:
+    tree_row(page, PRICING).locator(".eye").click()
+    map_box(page, PRICING).locator(".eye").click()
+
+    expect_shown(page, [PRICING, ORDERS, REPORT, NOTES], hidden=[])
+    expect(tree_row(page, PRICING).locator(".eye.on")).to_have_count(0)
+
+
+def test_expanding_a_module_in_the_files_tree_opens_it_on_the_map(page: Page) -> None:
+    tree_row(page, ORDERS).locator(".chev").click()
+
+    expect(page.locator(f'#app .pd-folder[data-id="{ORDERS}"]')).to_have_count(1)
+    expect(map_box(page, "cls:shop/orders.py:Order")).to_have_count(1)
+    expect(tree_row(page, "cls:shop/orders.py:Order")).to_have_count(1)
+
+
+def test_expanding_a_module_on_the_map_lists_its_symbols_in_the_files_tree(
+    page: Page,
+) -> None:
+    map_box(page, PRICING).locator("button.chev").click()
+
+    for symbol in [
+        "cls:shop/pricing.py:Price",
+        "fn:shop/pricing.py:cheapest",
+        "c:shop/pricing.py:RATES",
+    ]:
+        expect(tree_row(page, symbol)).to_have_count(1)
+
+
+def test_expanding_a_class_in_the_files_tree_shows_its_methods_on_both(
+    page: Page,
+) -> None:
+    tree_row(page, ORDERS).locator(".chev").click()
+    tree_row(page, "cls:shop/orders.py:Order").locator(".chev").click()
+
+    expect(tree_row(page, "m:shop/orders.py:Order.cost")).to_have_count(1)
+    expect(map_box(page, "m:shop/orders.py:Order.cost")).to_have_count(1)
+
+
+def test_clicking_a_box_on_the_map_marks_it_in_the_files_tree(page: Page) -> None:
+    map_box(page, ORDERS).locator("button.chev").click()
+    map_box(page, "cls:shop/orders.py:Order").click()
+
+    expect(page.locator(".tree-row.active")).to_have_attribute(
+        "data-id", "cls:shop/orders.py:Order"
+    )
+
+
+def test_clicking_a_file_in_the_tree_marks_its_box_on_the_map(page: Page) -> None:
+    tree_row(page, REPORT).locator(".tree-item").click()
+
+    expect(map_box(page, REPORT)).to_have_class(make_class_pattern("pinned"))
+
+
+def test_hovering_a_link_in_the_dependency_pane_lights_its_ribbon_on_the_map(
+    page: Page,
+) -> None:
+    map_box(page, ORDERS).click()
+    pane_link(page, PRICING).hover()
+
+    expect(page.locator(".pd-ribbon.hot")).to_have_count(1)
+    expect(page.locator(".pd-ribbon.hot")).to_have_attribute(
+        "data-link", f"{ORDERS}|{PRICING}"
+    )
+
+
+def test_clicking_a_link_in_the_dependency_pane_selects_that_connection(
+    page: Page,
+) -> None:
+    map_box(page, ORDERS).click()
+    pane_link(page, PRICING).locator(".link-file-name").click()
+
+    expect_connection_in_pane(page, "orders.py", "pricing.py", "cheapest()")
+    expect(page.locator(".pd-ribbon.hot")).to_have_attribute(
+        "data-link", f"{ORDERS}|{PRICING}"
+    )
+
+
+def test_clicking_a_ribbon_selects_the_same_connection(page: Page) -> None:
+    point_at_ribbon(page, f"{ORDERS}|{PRICING}")
+    page.mouse.down()
+    page.mouse.up()
+    page.mouse.move(5, 500)
+
+    expect_connection_in_pane(page, "orders.py", "pricing.py", "cheapest()")
+
+
+def test_hovering_a_ribbon_shows_its_dependencies_in_the_pane_not_a_card(
+    page: Page,
+) -> None:
+    point_at_ribbon(page, f"{REPORT}|{ORDERS}")
+
+    expect_connection_in_pane(page, "report.py", "orders.py", "Order.cost()")
+    expect(page.locator(".edge-card")).to_have_count(0)
+
+    page.mouse.move(5, 500)
+
+    expect(page.locator(".explain .link-title")).to_have_count(0)
+
+
+def test_clicking_a_function_on_the_map_opens_its_blueprint(page: Page) -> None:
+    map_box(page, PRICING).locator("button.chev").click()
+    map_box(page, "fn:shop/pricing.py:cheapest").click()
+
+    expect_blueprint_of(page, "cheapest")
+
+
+def test_clicking_a_function_in_the_files_tree_opens_its_blueprint(page: Page) -> None:
+    tree_row(page, PRICING).locator(".chev").click()
+    tree_row(page, "fn:shop/pricing.py:cheapest").locator(".tree-item").click()
+
+    expect_blueprint_of(page, "cheapest")
+
+
+def test_clicking_a_folded_constant_in_the_code_pane_unfolds_and_folds_it(
+    page: Page,
+) -> None:
+    map_box(page, PRICING).click()
+    constant = page.locator('.code-view [data-lines="shop/pricing.py:4"]')
+
+    constant.click()
+    expect(page.locator(".code-view")).to_contain_text('"gold": 2,')
+
+    constant.click()
+    expect(page.locator(".code-view")).not_to_contain_text('"gold": 2,')
+
+
+def test_clicking_a_folded_docstring_in_the_code_pane_unfolds_it(page: Page) -> None:
+    map_box(page, PRICING).click()
+    page.locator('.code-view [data-lines="shop/pricing.py:1"]').click()
+
+    expect(page.locator(".code-view")).to_contain_text("Kept in one place.")
+
+
+def test_selecting_a_blueprint_node_lists_its_inputs_and_outputs(page: Page) -> None:
+    make_blueprint(page, ORDERS, "fn:shop/orders.py:best")
+    blueprint_node(page, "cheapest").click()
+
+    expect(page.locator(".explain")).to_contain_text("Inputs")
+    expect(page.locator(".explain .pin-list").first).to_contain_text("prices")
+    expect(page.locator(".explain")).to_contain_text("Outputs")
+
+
+def test_clicking_an_input_in_the_pane_focuses_the_node_it_comes_from(
+    page: Page,
+) -> None:
+    make_blueprint(page, ORDERS, "fn:shop/orders.py:best")
+    blueprint_node(page, "cheapest").click()
+    page.locator(".explain .pin-list").first.locator(
+        ".link-end", has_text="prices"
+    ).click()
+
+    expect(page.locator(".scene .node.selected")).to_have_class(
+        make_class_pattern("k-entry")
+    )
+
+
+def test_hovering_a_wire_shows_it_in_the_pane_not_a_card(page: Page) -> None:
+    make_blueprint(page, ORDERS, "fn:shop/orders.py:best")
+    point_at(page, page.locator(".scene .wire-hit").first)
+
+    expect(page.locator(".explain .kind").first).to_have_text("Wire")
+    expect(page.locator(".wire-card")).to_have_count(0)
+
+
+def test_folds_made_in_the_tree_during_a_blueprint_show_on_the_map_afterwards(
+    page: Page,
+) -> None:
+    make_blueprint(page, ORDERS, "fn:shop/orders.py:best")
+    tree_row(page, PRICING).locator(".chev").click()
+    page.locator('button[title="Back (Alt+←)"]').click()
+
+    expect(map_box(page, "cls:shop/pricing.py:Price")).to_have_count(1)
+
+
+def make_files(root: Path, files: dict[str, str]) -> Path:
+    for relative, source in files.items():
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(dedent(source).lstrip())
+    return root
+
+
+def make_blueprint(page: Page, module: str, function: str) -> None:
+    tree_row(page, module).locator(".chev").click()
+    tree_row(page, function).locator(".tree-item").click()
+    expect(page.locator(".scene .node").first).to_be_visible()
+
+
+def make_class_pattern(name: str) -> re.Pattern[str]:
+    return re.compile(rf"(^|\s){name}(\s|$)")
+
+
+def tree_row(page: Page, node: str) -> Locator:
+    return page.locator(f'.panel.left .tree-row[data-id="{node}"]')
+
+
+def map_box(page: Page, node: str) -> Locator:
+    return page.locator(f'#app .package-scene .nb[data-id="{node}"]')
+
+
+def pane_link(page: Page, node: str) -> Locator:
+    return page.locator(f'.explain [data-link="{node}"]')
+
+
+def blueprint_node(page: Page, title: str) -> Locator:
+    return page.locator(f'.scene .node[title$=": {title}"]').first
+
+
+def point_at_ribbon(page: Page, link: str) -> None:
+    point_at(page, page.locator(f'.rel-hit[data-link="{link}"]'))
+
+
+def point_at(page: Page, path: Locator) -> None:
+    point = path.evaluate("""(hit) => {
+            const at = hit.getPointAtLength(hit.getTotalLength() / 2);
+            const m = hit.getScreenCTM();
+            return { x: at.x * m.a + m.e, y: at.y * m.d + m.f };
+        }""")
+    page.mouse.move(point["x"], point["y"])
+
+
+def expect_shown(page: Page, shown: list[str], hidden: list[str]) -> None:
+    for node in shown:
+        expect(map_box(page, node)).to_have_count(1)
+        expect(tree_row(page, node)).to_have_count(1)
+    for node in hidden:
+        expect(map_box(page, node)).to_have_count(0)
+        expect(tree_row(page, node)).to_have_count(0)
+
+
+def expect_connection_in_pane(page: Page, start: str, end: str, symbol: str) -> None:
+    title = page.locator(".explain .link-title").first
+    expect(title).to_contain_text(start)
+    expect(title).to_contain_text(end)
+    expect(page.locator(".explain .link-atoms").first).to_contain_text(symbol)
+
+
+def expect_blueprint_of(page: Page, function: str) -> None:
+    expect(page.locator(".crumbs .here")).to_have_text(function)
+    expect(page.locator(".scene .node.k-entry")).to_have_count(1)

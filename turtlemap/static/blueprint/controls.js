@@ -13,6 +13,8 @@ export class BlueprintControls {
       openButton: (n) => this.openButton(unfoldKey(owner, n)),
       activate: (ref, n, v) => { const btn = v && v.el.querySelector(':scope > .box > .syn-rows [data-unfold]'); if (btn) btn.click(); else explorer.go(ref); },
       select: (n, v, sym) => explorer.selectNode(n, v, sym),
+      previewWires: (wires, scene) => explorer.previewWires(wires, scene),
+      pickWires: (wires, scene) => explorer.pickWires(wires, scene),
       frame: (scene, box) => explorer.vp.frame(scene, box),
       afterNode: (n, v) => {
         if (!n.target || n.kind === 'entry') return;
@@ -78,14 +80,19 @@ export class BlueprintControls {
 export function nodesOnLine(scene, sym, line) {
   const found = [];
   gatherNodes(scene, sym, found);
-  const earlier = found.filter((f) => f.n.line <= line);
+  const earlier = found.filter((f) => f.n.line && f.n.diff !== 'removed' && f.n.line <= line);
   if (!earlier.length) return [];
   const nearest = Math.max(...earlier.map((f) => f.n.line));
   return earlier.filter((f) => f.n.line === nearest);
 }
+export function nodeById(scene, sym, id) {
+  const found = [];
+  gatherNodes(scene, sym, found);
+  return found.find((f) => f.n.id === id) || null;
+}
 function gatherNodes(scene, sym, found) {
   for (const v of scene.nodes) {
-    if (sameFunction(scene.fnSym, sym) && v.data.line && v.data.diff !== 'removed') found.push({ n: v.data, v, scene });
+    if (sameFunction(scene.fnSym, sym)) found.push({ n: v.data, v, scene });
     if (v.unfolded) gatherNodes(v.unfolded, sym, found);
   }
 }

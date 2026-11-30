@@ -13,6 +13,8 @@ def module_outline(module: ParsedModule) -> list[dict[str, Any]]:
         if isinstance(node, m.Import):
             if group is not None:
                 group["count"] += node.line != last_import
+                if node.line != last_import:
+                    group["more"].extend(_rows(lines, node.line, _end(node)))
                 last_import = node.line
                 continue
             group = {
@@ -20,6 +22,7 @@ def module_outline(module: ParsedModule) -> list[dict[str, Any]]:
                 "no": node.line,
                 "text": _line(lines, node.line),
                 "count": 1,
+                "more": _rows(lines, node.line + 1, _end(node)),
             }
             last_import = node.line
             out.append(group)
@@ -86,12 +89,13 @@ def _item(node: m.Stmt, lines: list[str]) -> dict[str, Any]:
             "body": body,
             "end": cls.end_line or cls.line,
         }
-    end = node.end_line or node.line
+    end = _end(node)
     return {
         "kind": "stmt",
         "no": node.line,
         "text": _line(lines, node.line),
         "multi": end > node.line,
+        "more": _rows(lines, node.line + 1, end),
     }
 
 
@@ -116,7 +120,8 @@ def _doc(node: m.Stmt, lines: list[str]) -> dict[str, Any]:
         "kind": "doc",
         "no": node.line,
         "text": _line(lines, node.line),
-        "multi": (node.end_line or node.line) > node.line,
+        "multi": _end(node) > node.line,
+        "more": _rows(lines, node.line + 1, _end(node)),
     }
 
 
@@ -126,6 +131,14 @@ def _is_docstring(node: m.Stmt) -> bool:
         and isinstance(node.value, m.Literal)
         and isinstance(node.value.value, str)
     )
+
+
+def _end(node: m.Stmt) -> int:
+    return max(node.end_line or node.line, node.line)
+
+
+def _rows(lines: list[str], first: int, last: int) -> list[list[Any]]:
+    return [[number, _line(lines, number)] for number in range(first, last + 1)]
 
 
 def _line(lines: list[str], number: int) -> str:

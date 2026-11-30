@@ -32,13 +32,48 @@ SOURCE = '''
 def test_folds_consecutive_imports_into_one_row(make_project: ProjectFactory) -> None:
     outline = make_project({"m.py": SOURCE}).outline("m.py") or []
 
-    assert outline[1] == {"kind": "imports", "no": 3, "text": "import os", "count": 3}
+    assert outline[1] == {
+        "kind": "imports",
+        "no": 3,
+        "text": "import os",
+        "count": 3,
+        "more": [[4, "import sys"], [5, "from typing import Any"]],
+    }
 
 
 def test_marks_multi_line_docstrings_as_foldable(make_project: ProjectFactory) -> None:
     outline = make_project({"m.py": SOURCE}).outline("m.py") or []
 
     assert (outline[0]["kind"], outline[0]["multi"]) == ("doc", True)
+
+
+def test_keeps_the_rest_of_a_folded_docstring_to_unfold(
+    make_project: ProjectFactory,
+) -> None:
+    outline = make_project({"m.py": SOURCE}).outline("m.py") or []
+
+    assert outline[0]["more"] == [[2, 'over two lines."""']]
+
+
+def test_keeps_the_rest_of_a_multi_line_constant_to_unfold(
+    make_project: ProjectFactory,
+) -> None:
+    outline = (
+        make_project({"m.py": "RATES = {\n    'a': 1,\n}\n"}).outline("m.py") or []
+    )
+
+    assert (outline[0]["multi"], outline[0]["more"]) == (
+        True,
+        [[2, "    'a': 1,"], [3, "}"]],
+    )
+
+
+def test_has_nothing_more_to_unfold_on_a_one_line_statement(
+    make_project: ProjectFactory,
+) -> None:
+    outline = make_project({"m.py": SOURCE}).outline("m.py") or []
+
+    assert (outline[2]["text"], outline[2]["more"]) == ("LIMIT = 3", [])
 
 
 def test_nests_class_body_with_decorators_and_methods(

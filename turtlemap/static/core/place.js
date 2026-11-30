@@ -23,7 +23,8 @@ function placeKey() { return `${SETTINGS_KEY}-place:${OVERVIEW ? OVERVIEW.root :
 function placeOf(trail, vp) {
   const c = trail.current;
   return {
-    entry: { view: c.view, path: c.path, sym: c.sym, focus: c.focus, related: c.related, folded: c.folded ? [...c.folded] : undefined, open: [...(c.open || [])] },
+    entry: { view: c.view, path: c.path, sym: c.sym, focus: c.focus, open: [...(c.open || [])] },
+    state: trail.store.saved(),
     selected: trail.selectedId(),
     view: { x: vp.x, y: vp.y, s: vp.s },
   };

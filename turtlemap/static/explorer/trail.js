@@ -1,17 +1,22 @@
 import { DIFF, lookup, net } from '../core/data.js';
 import { startFolded } from '../map/focus.js';
 import { LIBRARIES } from '../map/packages.js';
+import { ViewStore } from './store.js';
 class Trail {
-  constructor(start) {
+  constructor(start, store) {
     this.start = start;
+    this.store = store;
     this.entries = [start];
     this.ahead = [];
-    this.selected = null;
   }
   get current() { return this.entries[this.entries.length - 1]; }
   get canGoBack() { return this.entries.length > 1; }
   get canGoForward() { return this.ahead.length > 0; }
-  lastMap() { return [...this.entries].reverse().find((e) => e.view === 'net') || this.start; }
+  get selected() { return this.store.selected; }
+  set selected(value) {
+    this.store.selected = value;
+    this.store.link = null;
+  }
   selectedId() { return typeof this.selected === 'string' ? this.selected : null; }
   push(entry, selected = null) {
     this.entries.push(entry);
@@ -32,15 +37,24 @@ class Trail {
   }
 }
 export function startingTrail(saved) {
-  const folded = startFolded();
-  const focus = firstChangeFocus(folded);
-  const trail = new Trail({ view: 'net', folded, focus: focus ? focus.id : null, open: new Set() });
+  const store = startingStore(saved && saved.state);
+  const focus = firstChangeFocus(store.folded);
+  const trail = new Trail({ view: 'net', focus: focus ? focus.id : null }, store);
   const restored = saved && restoredEntry(saved.entry);
   if (restored) {
     trail.entries.push(restored);
     if (typeof saved.selected === 'string' && net().nodes.has(saved.selected)) trail.selected = saved.selected;
   }
-  return { trail, restored };
+  return { trail, store, restored };
+}
+function startingStore(state) {
+  const known = (id) => typeof id === 'string' && net().allIds.has(id);
+  if (!state || !Array.isArray(state.folded)) return new ViewStore({ folded: startFolded() });
+  return new ViewStore({
+    folded: new Set(state.folded.filter((id) => id === LIBRARIES || known(id))),
+    open: new Set(Array.isArray(state.open) ? state.open.filter(known) : []),
+    watched: known(state.watched) ? state.watched : null,
+  });
 }
 function firstChangeFocus(folded) {
   const firstChange = DIFF && Object.keys(DIFF.files).sort()[0];
@@ -51,18 +65,16 @@ function firstChangeFocus(folded) {
 }
 function restoredEntry(entry) {
   if (!entry || typeof entry !== 'object') return null;
-  const open = new Set(Array.isArray(entry.open) ? entry.open : []);
   const restore = RESTORERS.get(entry.view);
-  return restore ? restore(entry, open) : null;
+  return restore ? restore(entry) : null;
 }
 const RESTORERS = new Map([['fn', restoredFunction], ['net', restoredMap]]);
-function restoredFunction(entry, open) {
+function restoredFunction(entry) {
   const named = typeof entry.path === 'string' && typeof entry.sym === 'string';
   const sym = named ? lookup({ path: entry.path, sym: entry.sym }) : null;
-  return sym && sym.kind === 'function' ? { view: 'fn', path: entry.path, sym: entry.sym, open } : null;
+  return sym && sym.kind === 'function' ? { view: 'fn', path: entry.path, sym: entry.sym, open: new Set(Array.isArray(entry.open) ? entry.open : []) } : null;
 }
-function restoredMap(entry, open) {
-  if (!Array.isArray(entry.folded)) return null;
-  const known = (id) => typeof id === 'string' && net().allIds.has(id);
-  return { view: 'net', folded: new Set(entry.folded.filter((id) => id === LIBRARIES || known(id))), focus: known(entry.focus) ? entry.focus : null, related: known(entry.related) ? entry.related : null, open };
+function restoredMap(entry) {
+  const known = typeof entry.focus === 'string' && net().allIds.has(entry.focus);
+  return { view: 'net', focus: known ? entry.focus : null };
 }

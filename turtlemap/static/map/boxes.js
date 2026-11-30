@@ -30,3 +30,8 @@ export function summaryOf(n) {
 }
 export function moduleNodeOf(id) { return net().chain(id).find((n) => n.kind === 'module') || null; }
 export function moduleFileName(module) { return module.name === '__init__.py' && module.parent.kind === 'package' ? `${module.parent.name}/__init__.py` : module.name; }
+const EYE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.2 8s2.5-4.6 6.8-4.6S14.8 8 14.8 8s-2.5 4.6-6.8 4.6S1.2 8 1.2 8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/></svg>';
+export function eyeButton(id, watched, onWatch) {
+  const on = watched === id, name = netLabel(id);
+  return el('button', { class: `eye${on ? ' on' : ''}`, 'data-eye': id, 'aria-pressed': String(on), title: on ? `Show everything again` : `Show only what ${name} depends on and what uses it`, html: EYE_ICON, onclick: (e) => { e.stopPropagation(); onWatch(id); } });
+}

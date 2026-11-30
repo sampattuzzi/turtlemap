@@ -15,6 +15,7 @@ watchdog = ">=6.0,<8"
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3"
 mypy = "^1.13"
+playwright = "1.63.0"
 
 [tool.poetry.scripts]
 turtlemap = "turtlemap.app:main"

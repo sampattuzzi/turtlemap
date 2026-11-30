@@ -1,5 +1,6 @@
 import { KIND } from './nodes.js';
-import { DIFF, lookup, net, symbolId } from '../core/data.js';
+import { plain } from '../canvas/scene.js';
+import { DIFF, FUNCTIONS, fnKey, lookup, net, symbolId } from '../core/data.js';
 import { baseName, el, speak } from '../core/dom.js';
 import { codePainter } from '../core/highlight.js';
 import { DIFF_SIGN, DIFF_WORD, refOf } from '../map/boxes.js';
@@ -53,6 +54,47 @@ function explainNode(ex, sym, node, ctx) {
   const acts = el('div', { class: 'actions' }, el('button', { class: 'btn small', onclick: () => speak(text) }, '🔊 Read aloud'));
   if (node.target && lookup(node.target) && node.kind !== 'entry') acts.append(el('button', { class: 'btn small', onclick: () => ctx.activate(node.target, null, null) }, node.target.path === sym.file ? 'Go into it' : `Go into it (${baseName(node.target.path)})`));
   ex.append(acts);
+  if (ctx.focus) pinSections(ex, sym, node, (id) => ctx.focus(sym, id));
+}
+function pinSections(ex, sym, node, focus) {
+  const data = FUNCTIONS.get(fnKey(refOf(sym)));
+  if (!data) return;
+  const graph = data.graph, byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const name = (id) => nodeName(byId.get(id), sym);
+  const jump = (id, text) => el('button', { class: 'link-end', 'data-node-link': id, title: `Show ${name(id)}`, onclick: () => focus(id) }, text);
+  const edges = graph.edges || [], exec = graph.exec || [];
+  const inputs = [
+    ...exec.filter((e) => e.to === node.id).map((e) => pinRow('runs after', null, [jump(e.from, name(e.from))])),
+    ...(node.ins || []).map((p) => {
+      const from = edges.filter((e) => e.to === node.id && e.tp === p.name);
+      const sources = from.length ? from.map((e) => jump(e.from, e.fp ? `${name(e.from)} › ${plain(e.fp)}` : name(e.from))) : [el('span', { class: 'udim' }, p.lit != null ? p.lit : 'not connected')];
+      return pinRow(plain(p.name) || 'value', p.type, sources);
+    }),
+  ];
+  const outputs = [
+    ...(node.outs || []).map((o) => {
+      const to = edges.filter((e) => e.from === node.id && e.fp === o.name);
+      return pinRow(plain(o.name) || 'value', o.type, to.length ? to.map((e) => jump(e.to, e.tp ? `${name(e.to)} › ${plain(e.tp)}` : name(e.to))) : [el('span', { class: 'udim' }, 'not used')]);
+    }),
+    ...exec.filter((e) => e.from === node.id).map((e) => pinRow(e.fp && e.fp !== 'then' ? `then (${e.fp})` : 'then', null, [jump(e.to, name(e.to))])),
+  ];
+  ex.append(el('div', { class: 'kind' }, 'Inputs', el('span', { class: 'link-count' }, ` ${inputs.length}`)), inputs.length ? el('div', { class: 'pin-list' }, inputs) : el('p', { class: 'udim' }, 'None.'));
+  ex.append(el('div', { class: 'kind' }, 'Outputs', el('span', { class: 'link-count' }, ` ${outputs.length}`)), outputs.length ? el('div', { class: 'pin-list' }, outputs) : el('p', { class: 'udim' }, 'None.'));
+}
+function pinRow(label, type, ends) {
+  return el('div', { class: 'pin-row' }, el('span', { class: 'pin-name', style: type ? `color:var(--t-${type.cat})` : null, title: type ? type.label : 'execution order' }, label), el('span', { class: 'pin-ends' }, ends));
+}
+function nodeName(n, sym) {
+  if (!n) return '?';
+  return plain(n.kind === 'entry' ? sym.name : n.title || n.kind);
+}
+export function wireDetails(ex, wires, focus) {
+  ex.append(el('div', { class: 'kind' }, wires.length > 1 ? `${wires.length} wires` : 'Wire'));
+  const end = (v, key) => el('button', { class: 'link-end', 'data-node-link': v.data.id, title: 'Show this node', onclick: () => focus(v.data.id) }, `${plain(v.data.kind === 'entry' ? 'start' : v.data.title || v.data.kind)}${key.replace(/^(out|in):/, '') && !['then', 'exec-in', 'start'].includes(key) ? ` › ${plain(key.replace(/^(out|in):/, ''))}` : ''}`);
+  for (const w of wires) {
+    ex.append(el('div', { class: 'wire-ends' }, end(w.a, w.ak), el('span', { class: 'udim' }, ' → '), end(w.b, w.bk)));
+    ex.append(w.cls === 'exec' ? el('p', { class: 'udim' }, 'Runs next, in this order') : el('p', {}, el('code', { style: `color:var(--t-${w.type ? w.type.cat : 'any'})` }, `${w.cls === 'cell' ? 'the variable itself · ' : ''}${w.type ? w.type.label : 'Any'}`)));
+  }
 }
 function explainSymbol(ex, sym, ctx) {
   ex.append(el('div', { class: 'kind' }, symbolKindLabel(sym)), el('h2', {}, sym.qual));

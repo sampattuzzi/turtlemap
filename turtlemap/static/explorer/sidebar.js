@@ -1,15 +1,15 @@
 import { renderCommentList } from '../comments/list.js';
 import { openThreads } from '../comments/store.js';
-import { DIFF, FILES, OVERVIEW, lookup } from '../core/data.js';
+import { DIFF, FILES, OVERVIEW, lookup, net, symbolId } from '../core/data.js';
 import { baseName, el } from '../core/dom.js';
 import { fileDiff, fileUnits, folderDiff, seenBox, seenCount, seenMark, seenState, symbolDiff, symbolUnits, unitsUnder } from '../core/review.js';
 import { SETTINGS_KEY } from '../core/settings.js';
-import { DIFF_WORD, diffBadge, plural, refOf } from '../map/boxes.js';
+import { DIFF_WORD, diffBadge, eyeButton, plural, refOf } from '../map/boxes.js';
 const SIDE_TAB_KEY = `${SETTINGS_KEY}-side-tab`;
 let SIDE_TAB = (() => { try { return localStorage.getItem(SIDE_TAB_KEY) || 'changes'; } catch (e) { return 'changes'; } })();
 let SIDE_SHOWN = null;
 export function renderSide(left, place) {
-  const { currentPath, currentSym, currentFolder } = place;
+  const { activeId } = place;
   const scroll = left.scrollTop;
   left.innerHTML = '';
   const redraw = () => renderSide(left, place);
@@ -25,50 +25,78 @@ export function renderSide(left, place) {
   if (tab === 'changes') renderChanges(left, place);
   else if (tab === 'comments') renderCommentList(left);
   else renderFiles(left, place);
+  markActive(left, activeId);
   left.scrollTop = scroll;
-  const shown = `${tab}|${currentPath}|${currentSym}|${currentFolder}`;
-  if (shown !== SIDE_SHOWN) { SIDE_SHOWN = shown; const active = left.querySelector('.active'); if (active) active.scrollIntoView({ block: 'nearest' }); }
+  const shown = `${tab}|${activeId}`;
+  if (shown !== SIDE_SHOWN) { SIDE_SHOWN = shown; const active = left.querySelector('.tree-row.active'); if (active) active.scrollIntoView({ block: 'nearest' }); }
+}
+function markActive(left, activeId) {
+  if (!activeId || !net().nodes.has(activeId)) return;
+  const rows = new Map([...left.querySelectorAll('.tree-row[data-id]')].map((row) => [row.dataset.id, row]));
+  const nearest = [...net().chain(activeId)].reverse().find((n) => rows.has(n.id));
+  if (!nearest) return;
+  const row = rows.get(nearest.id);
+  row.classList.add('active');
+  row.querySelector('.tree-item').classList.add('active');
 }
 function renderFiles(left, here) {
-  const { currentPath, currentSym, currentFolder, onPick } = here;
   left.append(el('h3', {}, OVERVIEW ? OVERVIEW.name : 'Files'));
-  const box = el('div', { class: 'tree' });
-  drawFileTree(box, pathTree(Object.keys(FILES)), '', 0, here);
-  left.append(box);
-  const f = currentPath ? FILES[currentPath] : null;
-  if (!f) return;
-  left.append(el('h3', {}, `In ${baseName(currentPath)}`));
-  for (const s of f.symbols) {
-    left.append(symbolButton(s, s.kind === 'function' ? '--h-call' : s.kind === 'enum' ? '--h-enum' : '--h-make', null, currentSym, onPick));
-    for (const m of s.methods || []) left.append(symbolButton(m, '--h-method', 'padding-left:32px', currentSym, onPick));
+  const tree = new FileTree(here);
+  tree.draw(pathTree(Object.keys(FILES)), '', 0);
+  left.append(tree.box);
+}
+function treeRow({ id, depth, chevron, onChevron, eye, label, itemClass = '', title, onClick }) {
+  return el('div', { class: 'tree-row', 'data-id': id, style: `padding-left:${8 + depth * 14}px` },
+    chevron == null ? el('span', { class: 'chev' }) : el('button', { class: 'chev', title: chevron ? 'Collapse' : 'Expand', onclick: onChevron }, chevron ? '▾' : '▸'),
+    el('button', { class: `tree-item${itemClass}`, title, onclick: onClick }, ...label),
+    eye);
+}
+class FileTree {
+  constructor({ onPick, store, filter }) {
+    Object.assign(this, { onPick, store, filter });
+    this.box = el('div', { class: 'tree' });
+  }
+  shows(id) {
+    const node = net().nodes.get(id);
+    return !this.filter || Boolean(node && this.filter.visible(node));
+  }
+  eye(id) { return net().nodes.has(id) ? eyeButton(id, this.store.watched, (x) => this.store.watch(x)) : null; }
+  chevron(id) {
+    const node = net().nodes.get(id);
+    return node && node.children.length ? this.store.isOpen(id) : null;
+  }
+  draw(node, prefix, depth) {
+    for (const name of Object.keys(node.dirs).sort()) this.folder(node.dirs[name], name, prefix ? `${prefix}/${name}` : name, depth);
+    for (const path of [...node.files].sort()) this.file(path, depth);
+  }
+  folder(inner, name, full, depth) {
+    const id = `pkg:${full}`;
+    if (!this.shows(id)) return;
+    const state = folderDiff(full), open = this.chevron(id);
+    this.box.append(treeRow({ id, depth, chevron: open, onChevron: () => this.store.toggle(id), eye: this.eye(id), label: [`${name}/`, diffBadge(state)], itemClass: ` folder${state ? ` diff-${state}` : ''}`, title: `Show ${full}/ on the map`, onClick: () => this.onPick({ folder: full }) }));
+    if (open) this.draw(inner, full, depth + 1);
+  }
+  file(path, depth) {
+    const id = `mod:${path}`;
+    if (!this.shows(id)) return;
+    const state = fileDiff(path), open = this.chevron(id);
+    this.box.append(treeRow({ id, depth, chevron: open, onChevron: () => this.store.toggle(id), eye: this.eye(id), label: [baseName(path), seenMark(fileUnits(path)), diffBadge(state)], itemClass: state ? ` diff-${state}` : '', title: state ? `${path} (${DIFF_WORD[state]})` : path, onClick: () => this.onPick({ path, sym: null }) }));
+    if (open) this.symbols(net().nodes.get(id), depth + 1);
+  }
+  symbols(parent, depth) {
+    for (const n of parent.children) {
+      if (this.filter && !this.filter.visible(n)) continue;
+      const callable = n.sym && n.sym.kind === 'function';
+      const state = n.sym ? symbolDiff(refOf(n.sym)) || n.diff : n.diff;
+      const open = n.kind === 'class' ? this.chevron(n.id) : null;
+      const label = [el('span', { class: 'dot', style: `background:var(${SYMBOL_COLOURS[n.kind] || '--h-var'})` }), el('span', { class: 'label' }, callable ? `${n.name}()` : n.name), n.sym ? seenMark(symbolUnits(refOf(n.sym))) : null, diffBadge(state)];
+      const title = callable ? `Open ${n.name}() as a blueprint` : `Show ${n.name} on the map`;
+      this.box.append(treeRow({ id: n.id, depth, chevron: open, onChevron: () => this.store.toggle(n.id), eye: n.kind === 'class' ? this.eye(n.id) : null, label, itemClass: state ? ` diff-${state}` : '', title, onClick: () => this.onPick(callable ? refOf(n.sym) : { id: n.id }) }));
+      if (open) this.symbols(n, depth + 1);
+    }
   }
 }
-function drawFileTree(box, node, prefix, depth, view) {
-  for (const name of Object.keys(node.dirs).sort()) {
-    const full = prefix ? `${prefix}/${name}` : name;
-    box.append(folderRow(name, full, depth, view));
-    if (view.folds.isOpen(`pkg:${full}`)) drawFileTree(box, node.dirs[name], full, depth + 1, view);
-  }
-  for (const path of node.files.sort()) box.append(fileButton(path, depth, view));
-}
-function folderRow(name, full, depth, { currentFolder, onPick, folds }) {
-  const isOpen = folds.isOpen(`pkg:${full}`);
-  const active = full === currentFolder;
-  const state = folderDiff(full);
-  const toggle = () => folds.toggle(`pkg:${full}`);
-  return el('div', { class: `tree-row${active ? ' active' : ''}`, style: `padding-left:${10 + depth * 14}px` },
-    el('button', { class: 'chev', title: isOpen ? 'Collapse' : 'Expand', onclick: toggle }, isOpen ? '▾' : '▸'),
-    el('button', { class: `tree-item folder${active ? ' active' : ''}${state ? ` diff-${state}` : ''}`, title: `Show ${full}/ on the map`, onclick: () => onPick({ folder: full }) }, `${name}/`, diffBadge(state)));
-}
-function fileButton(path, depth, { currentPath, onPick }) {
-  const state = fileDiff(path);
-  return el('button', { class: `tree-item ${path === currentPath ? 'active' : ''}${state ? ` diff-${state}` : ''}`, style: `padding-left:${33 + depth * 14}px`, title: state ? `${path} (${DIFF_WORD[state]})` : path, onclick: () => onPick({ path, sym: null }) }, baseName(path), seenMark(fileUnits(path)), diffBadge(state));
-}
-function symbolButton(sym, colour, style, currentSym, onPick) {
-  const ref = refOf(sym);
-  const state = symbolDiff(ref);
-  return el('button', { class: `tree-item ${currentSym === sym.qual ? 'active' : ''}${state ? ` diff-${state}` : ''}`, style, onclick: () => onPick(refOf(sym)) }, el('span', { class: 'dot', style: `background:var(${colour})` }), sym.name, seenMark(symbolUnits(refOf(sym))), diffBadge(state));
-}
+const SYMBOL_COLOURS = { class: '--h-make', function: '--h-call', method: '--h-method', constant: '--h-var', field: '--h-var', member: '--h-enum', typevar: '--h-lit' };
 function pathTree(paths) {
   const root = { dirs: {}, files: [] };
   for (const path of paths) {
@@ -78,12 +106,13 @@ function pathTree(paths) {
   }
   return root;
 }
-function reviewRow({ depth, units, what, chevron, onChevron, label, onClick, active, state, title }) {
+function reviewRow({ id, depth, units, what, chevron, onChevron, label, onClick, state, title, eye }) {
   const seen = seenState(units) === 'all';
-  return el('div', { class: `tree-row${active ? ' active' : ''}${seen ? ' seen' : ''}`, style: `padding-left:${8 + depth * 14}px` },
+  return el('div', { class: `tree-row${seen ? ' seen' : ''}`, 'data-id': id || null, style: `padding-left:${8 + depth * 14}px` },
     chevron ? el('button', { class: 'chev', title: chevron === '▾' ? 'Collapse' : 'Expand', onclick: onChevron }, chevron) : el('span', { class: 'chev' }),
     seenBox(units, what),
-    el('button', { class: `tree-item${active ? ' active' : ''}${state ? ` diff-${state}` : ''}`, title: title || what, onclick: onClick }, ...label, units.length > 1 ? el('span', { class: 'count' }, `${seenCount(units)}/${units.length}`) : null, diffBadge(state)));
+    el('button', { class: `tree-item${state ? ` diff-${state}` : ''}`, title: title || what, onclick: onClick }, ...label, units.length > 1 ? el('span', { class: 'count' }, `${seenCount(units)}/${units.length}`) : null, diffBadge(state)),
+    eye || null);
 }
 function renderChanges(left, here) {
   const paths = Object.keys(DIFF.files).sort();
@@ -97,10 +126,15 @@ function renderChanges(left, here) {
   left.append(tree.box);
 }
 class ChangeTree {
-  constructor({ currentPath, currentSym, currentFolder, onPick, folds }) {
-    Object.assign(this, { currentPath, currentSym, currentFolder, onPick, folds });
+  constructor({ onPick, store, filter }) {
+    Object.assign(this, { onPick, store, filter });
     this.box = el('div', { class: 'tree' });
   }
+  shows(id) {
+    const node = net().nodes.get(id);
+    return !this.filter || Boolean(node && this.filter.visible(node));
+  }
+  eye(id) { return net().nodes.has(id) ? eyeButton(id, this.store.watched, (x) => this.store.watch(x)) : null; }
   draw(node, prefix, depth) {
     for (const first of Object.keys(node.dirs).sort()) this.folder(node, first, prefix, depth);
     for (const path of node.files) this.file(path, depth);
@@ -108,16 +142,20 @@ class ChangeTree {
   folder(node, first, prefix, depth) {
     let name = first, full = prefix ? `${prefix}/${first}` : first, inner = node.dirs[first];
     while (!inner.files.length && Object.keys(inner.dirs).length === 1) { const only = Object.keys(inner.dirs)[0]; name += `/${only}`; full += `/${only}`; inner = inner.dirs[only]; }
-    const isOpen = this.folds.isOpen(`pkg:${full}`);
-    const toggle = () => this.folds.toggle(`pkg:${full}`);
-    this.box.append(reviewRow({ depth, units: unitsUnder(full), what: `everything in ${full}/`, chevron: isOpen ? '▾' : '▸', onChevron: toggle, label: [el('span', { class: 'label folder-name' }, `${name}/`)], onClick: () => this.onPick({ folder: full }), active: full === this.currentFolder, title: `Show ${full}/ on the map` }));
+    const id = `pkg:${full}`;
+    if (!this.shows(id)) return;
+    const isOpen = this.store.isOpen(id);
+    const toggle = () => this.store.toggle(id);
+    this.box.append(reviewRow({ id, depth, units: unitsUnder(full), what: `everything in ${full}/`, chevron: isOpen ? '▾' : '▸', onChevron: toggle, label: [el('span', { class: 'label folder-name' }, `${name}/`)], onClick: () => this.onPick({ folder: full }), title: `Show ${full}/ on the map`, eye: this.eye(id) }));
     if (isOpen) this.draw(inner, full, depth + 1);
   }
   file(path, depth) {
+    const id = `mod:${path}`;
+    if (!this.shows(id)) return;
     const units = fileUnits(path);
-    const isOpen = this.folds.isOpen(`mod:${path}`);
+    const isOpen = this.store.isOpen(id);
     const info = DIFF.files[path];
-    this.box.append(reviewRow({ depth, units, what: baseName(path), chevron: isOpen ? '▾' : '▸', onChevron: () => this.folds.toggle(`mod:${path}`), label: [el('span', { class: 'label' }, baseName(path))], onClick: () => this.onPick({ path, sym: null }), active: path === this.currentPath && !this.currentSym, state: info.status, title: info.oldPath ? `${path} (renamed from ${info.oldPath})` : path }));
+    this.box.append(reviewRow({ id, depth, units, what: baseName(path), chevron: isOpen ? '▾' : '▸', onChevron: () => this.store.toggle(id), label: [el('span', { class: 'label' }, baseName(path))], onClick: () => this.onPick({ path, sym: null }), state: info.status, title: info.oldPath ? `${path} (renamed from ${info.oldPath})` : path, eye: this.eye(id) }));
     if (isOpen) this.units(path, units, depth + 1);
   }
   units(path, units, depth) {
@@ -128,8 +166,8 @@ class ChangeTree {
       emitted.add(unit.owner);
       const members = units.filter((u) => u.owner === unit.owner);
       const owner = { path, sym: unit.owner };
-      const id = `cls:${path}:${unit.owner}`, isOpen = this.folds.isOpen(id);
-      this.box.append(reviewRow({ depth, units: members, what: `class ${unit.owner}`, chevron: isOpen ? '▾' : '▸', onChevron: () => this.folds.toggle(id), label: [el('span', { class: 'dot', style: 'background:var(--h-make)' }), el('span', { class: 'label' }, unit.owner)], onClick: () => this.onPick(owner), active: path === this.currentPath && this.currentSym === unit.owner, state: symbolDiff(owner) || unit.diff }));
+      const id = `cls:${path}:${unit.owner}`, isOpen = this.store.isOpen(id);
+      this.box.append(reviewRow({ id, depth, units: members, what: `class ${unit.owner}`, chevron: isOpen ? '▾' : '▸', onChevron: () => this.store.toggle(id), label: [el('span', { class: 'dot', style: 'background:var(--h-make)' }), el('span', { class: 'label' }, unit.owner)], onClick: () => this.onPick(owner), state: symbolDiff(owner) || unit.diff, eye: this.eye(id) }));
       if (isOpen) for (const member of members) this.box.append(this.unitRow(path, member, depth + 1));
     }
   }
@@ -138,7 +176,7 @@ class ChangeTree {
     const name = unit.kind === 'top' ? 'Module-level code' : unit.kind === 'body' ? 'Class body' : unit.owner ? unit.qual.slice(unit.owner.length + 1) : unit.qual;
     const target = { path, sym: unit.kind === 'top' ? null : unit.kind === 'body' ? unit.owner : unit.qual };
     const dot = plainText ? null : el('span', { class: 'dot', style: `background:var(${unit.owner ? '--h-method' : '--h-call'})` });
-    return reviewRow({ depth, units: [unit], what: plainText ? `${name.toLowerCase()} of ${unit.owner || baseName(path)}` : name, label: [dot, el('span', { class: `label${plainText ? ' unit-note' : ''}` }, name)], onClick: () => this.onPick(target), active: !plainText && path === this.currentPath && this.currentSym === unit.qual, state: unit.diff });
+    return reviewRow({ id: plainText ? null : symbolId(target), depth, units: [unit], what: plainText ? `${name.toLowerCase()} of ${unit.owner || baseName(path)}` : name, label: [dot, el('span', { class: `label${plainText ? ' unit-note' : ''}` }, name)], onClick: () => this.onPick(target), state: unit.diff });
   }
 }
 export function crumbsFor(crumbs, path, sym, onPick, extra) {

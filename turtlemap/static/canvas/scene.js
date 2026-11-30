@@ -41,7 +41,7 @@ export function setCulled(element, state, culled) {
 export class Scene {
   constructor(ctx) {
     this.ctx = ctx; this.nodes = []; this.wires = []; this.el = el('div', { class: 'scene' }); this.svg = svg('svg', { class: 'wires' }); this.layer = el('div', { class: 'layer' }); this.el.append(this.svg, this.layer); document.getElementById('measure').append(this.el);
-    this.wireCard = null; this.wireKey = '';
+    this.wireKey = '';
     this.el.addEventListener('mousemove', (e) => this.pointAtWires(e));
     this.el.addEventListener('mouseout', (e) => { if (e.target.closest('.wire-hit') && !(e.relatedTarget instanceof Element && e.relatedTarget.closest('.wire-hit'))) this.dropWires(); });
     this.el.addEventListener('mouseleave', () => this.dropWires());
@@ -99,19 +99,16 @@ export class Scene {
     if (!e.target.closest('.wire-hit')) return;
     const under = document.elementsFromPoint(e.clientX, e.clientY).filter((x) => x.classList.contains('wire-hit') && this.svg.contains(x)).map((x) => this.wires[+x.dataset.wire]);
     const key = under.map((w) => this.wires.indexOf(w)).join(' ');
-    if (key !== this.wireKey) {
-      this.dropWires();
-      if (!under.length) return;
-      this.wireKey = key;
-      this.el.classList.add('has-hot');
-      for (const w of under) {
-        w.path.classList.add('hot');
-        for (const [node, pin] of [[w.a, w.ak], [w.b, w.bk]]) for (const p of pinElsOf(node, pin)) { p.classList.add('pin-hot'); p.style.setProperty('--pin-c', wireColour(w)); }
-      }
-      this.wireCard = wireCardEl(under);
-      document.body.append(this.wireCard);
+    if (key === this.wireKey) return;
+    this.dropWires();
+    if (!under.length) return;
+    this.wireKey = key;
+    this.el.classList.add('has-hot');
+    for (const w of under) {
+      w.path.classList.add('hot');
+      for (const [node, pin] of [[w.a, w.ak], [w.b, w.bk]]) for (const p of pinElsOf(node, pin)) { p.classList.add('pin-hot'); p.style.setProperty('--pin-c', wireColour(w)); }
     }
-    if (this.wireCard) placeCard(this.wireCard, e, [...this.el.querySelectorAll('.pin-hot')].map((pin) => pin.getBoundingClientRect()));
+    if (this.ctx && this.ctx.previewWires) this.ctx.previewWires(under, this);
   }
   clickWire(e) {
     const hit = e.target.closest('.wire-hit');
@@ -119,16 +116,17 @@ export class Scene {
     e.stopPropagation();
     const w = this.wires[+hit.dataset.wire];
     this.dropWires();
+    if (this.ctx.pickWires) this.ctx.pickWires([w], this);
     this.ctx.frame(this, boundsOf([w.a, w.b]));
     for (const v of new Set([w.a, w.b])) flash(v.el);
   }
   dropWires() {
-    if (this.wireCard) { this.wireCard.remove(); this.wireCard = null; }
     if (!this.wireKey) return;
     this.wireKey = '';
     this.el.classList.remove('has-hot');
     for (const w of this.wires) if (w.path) w.path.classList.remove('hot');
     this.el.querySelectorAll('.pin-hot').forEach((p) => p.classList.remove('pin-hot'));
+    if (this.ctx && this.ctx.previewWires) this.ctx.previewWires(null, this);
   }
   hover(node, on) {
     this.el.classList.toggle('has-hot', on);
@@ -141,24 +139,6 @@ function pinElsOf(node, key) {
 }
 function wireColour(w) {
   return w.cls === 'exec' ? 'var(--exec)' : `var(--t-${w.type ? w.type.cat : 'any'})`;
-}
-function wireCardEl(wires) {
-  const shown = wires.slice(0, 6);
-  const end = (node, key) => `${plain(node.data.title || node.data.kind || '')} › ${plain(key.replace(/^(out|in):/, ''))}`;
-  return el('div', { class: 'edge-card wire-card' },
-    shown.map((w, i) => el('div', { class: `edge-card-section${i ? ' divided' : ''}` },
-      el('div', { class: 'wire-card-ends' }, el('span', {}, end(w.a, w.ak)), el('span', { class: 'udim' }, '→'), el('span', {}, end(w.b, w.bk))),
-      w.cls === 'exec' ? el('div', { class: 'udim' }, 'Runs next, in this order') : el('code', { class: 'wire-card-type', style: `color:${wireColour(w)}` }, `${w.cls === 'cell' ? 'the variable itself · ' : ''}${w.type ? w.type.label : 'Any'}`))),
-    wires.length > shown.length ? el('div', { class: 'udim' }, `and ${wires.length - shown.length} more`) : null);
-}
-export function placeCard(card, e, avoid = []) {
-  const box = card.getBoundingClientRect();
-  const fit = (x, y) => ({ x: Math.max(12, Math.min(x, window.innerWidth - box.width - 12)), y: Math.max(12, Math.min(y, window.innerHeight - box.height - 12)) });
-  const spots = [fit(e.clientX + 16, e.clientY + 16), fit(e.clientX + 16, e.clientY - box.height - 16), fit(e.clientX - box.width - 16, e.clientY + 16), fit(e.clientX - box.width - 16, e.clientY - box.height - 16)];
-  const clear = (spot) => avoid.every((r) => spot.x > r.right + 6 || spot.x + box.width < r.left - 6 || spot.y > r.bottom + 6 || spot.y + box.height < r.top - 6);
-  const spot = spots.find(clear) || spots[0];
-  card.style.left = `${spot.x}px`;
-  card.style.top = `${spot.y}px`;
 }
 function wireEnds(w, node) {
   const outgoing = w.a === node;

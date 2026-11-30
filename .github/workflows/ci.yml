@@ -25,5 +25,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: "poetry"
       - run: poetry install --with dev
+      - run: poetry run playwright install --with-deps chromium
       - run: poetry run mypy .
       - run: poetry run pytest tests

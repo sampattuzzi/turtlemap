@@ -1,11 +1,11 @@
-import { codePanel } from '../blueprint/codepanel.js';
-import { BlueprintControls, nodesOnLine } from '../blueprint/controls.js';
+import { codePanel, wireDetails } from '../blueprint/codepanel.js';
+import { BlueprintControls, nodeById, nodesOnLine } from '../blueprint/controls.js';
 import { buildFunctionScene } from '../blueprint/nodes.js';
 import { boundsOf, flash, messageScene } from '../canvas/scene.js';
 import { Viewport } from '../canvas/viewport.js';
 import { setCommentPick } from '../comments/store.js';
 import { CommentControls } from '../comments/controls.js';
-import { FUNCTIONS, fnKey, lookup, net } from '../core/data.js';
+import { FUNCTIONS, fnKey, lookup, net, symbolId } from '../core/data.js';
 import { baseName, el } from '../core/dom.js';
 import { PlaceMemory, loadPlace } from '../core/place.js';
 import { ensureFunction } from '../core/project.js';
@@ -14,19 +14,22 @@ import { crumbsFor, renderSide } from './sidebar.js';
 import { filterButton, filterChip, labelFilterButton, lineFilter } from './filtermenu.js';
 import { shell } from './toolbar.js';
 import { startingTrail } from './trail.js';
-import { netLabel, plural, refOf } from '../map/boxes.js';
-import { focusUnitOf, relatedTo, resetNet, revealHidden } from '../map/focus.js';
-import { LIBRARIES, buildPackageScene } from '../map/packages.js';
+import { netLabel, refOf } from '../map/boxes.js';
+import { linkDetails } from '../map/links.js';
+import { resetNet, revealHidden } from '../map/focus.js';
+import { buildPackageScene } from '../map/packages.js';
 import { netPanel } from '../map/panel.js';
 export class Explorer {
   constructor(root, session) {
     this.session = session;
     const saved = loadPlace();
-    const { trail, restored } = startingTrail(saved);
+    const { trail, store, restored } = startingTrail(saved);
     this.trail = trail;
+    this.store = store;
     this.place = new PlaceMemory(restored && saved.view && Number.isFinite(saved.view.s) ? saved.view : null);
     this.scene = null;
     this.relayouts = 0;
+    this.previewed = null;
     this.goTo = (ref) => this.go(ref);
     this.buttons = explorerButtons(this);
     const b = this.buttons;
@@ -36,6 +39,7 @@ export class Explorer {
     this.vp.onBackground = () => this.clearSelection();
     this.blueprints = new BlueprintControls(this);
     this.netCtx = this.mapContext();
+    store.subscribe((change) => this.stateChanged(change));
     setSeenListener(() => this.chrome());
     this.ui.crumbs.after(el('span', { id: 'agent-chip', class: 'agent-chip', hidden: true }));
     this.comments = new CommentControls(this);
@@ -58,7 +62,8 @@ export class Explorer {
   }
   go(ref) {
     setCommentPick(null);
-    if (ref.folder) { this.goToFolder(ref.folder); return; }
+    if (ref.folder) { this.showOnMap(`pkg:${ref.folder}`); return; }
+    if (ref.id) { this.showOnMap(ref.id); return; }
     const sym = ref.sym ? lookup(ref) : null;
     if (sym && sym.kind === 'function') { this.open({ view: 'fn', path: ref.path, sym: ref.sym, open: new Set() }); return; }
     if (ref.sym) { this.showOnMap(`cls:${ref.path}:${ref.sym}`); return; }
@@ -66,20 +71,41 @@ export class Explorer {
   }
   showOnMap(id) {
     setCommentPick(null);
-    revealHidden([id]);
-    this.open(this.mapShowing([id], id, focusUnitOf(id)), id);
+    const unhidden = revealHidden([id]);
+    const moved = this.store.reveal([id]);
+    if (this.trail.current.view !== 'net') { this.open({ view: 'net', focus: id }, id); return; }
+    this.trail.selected = id;
+    if (unhidden || moved || !this.scene.netRects.has(this.scene.shownBoxOf(id))) this.render(true);
+    else this.selectionChanged();
+    this.bringIntoView([id]);
   }
-  goToFolder(folder) {
-    const target = `pkg:${folder}`;
-    revealHidden([target]);
-    const entry = this.mapShowing([target], target, focusUnitOf(target));
-    entry.folded.delete(target);
-    this.open(entry, target);
+  bringIntoView(ids) {
+    const scene = this.scene;
+    if (!scene || !scene.netRects) return;
+    const rects = ids.map((id) => scene.netRects.get(scene.shownBoxOf(id))).filter(Boolean);
+    if (!rects.length) return;
+    const vp = this.vp, box = boundsOf(rects);
+    const view = { x: -vp.x / vp.s, y: -vp.y / vp.s, w: vp.host.clientWidth / vp.s, h: vp.host.clientHeight / vp.s };
+    const inside = box.x >= view.x && box.y >= view.y && box.x + box.w <= view.x + view.w && box.y + box.h <= view.y + view.h;
+    if (!inside) vp.frame(scene, box);
+    rects.forEach((r) => flash(r.el));
   }
-  mapShowing(ids, focus, related) {
-    const last = this.trail.lastMap(), folded = new Set(last.folded), open = new Set(last.open || []);
-    for (const id of ids) for (const n of net().chain(id).slice(1, -1)) { folded.delete(n.id); if (n.kind === 'module' || n.kind === 'class') open.add(n.id); }
-    return { view: 'net', folded, focus, related, open };
+  mapShowing(ids, focus) {
+    this.store.reveal(ids);
+    return { view: 'net', focus };
+  }
+  stateChanged({ what, id }) {
+    if (what === 'selection') { this.selectionChanged(); return; }
+    if (what === 'code') { this.panel(); return; }
+    this.rememberPlace();
+    if (this.trail.current.view === 'net') this.keepInPlace(id, () => this.render(true));
+    else this.chrome();
+  }
+  selectionChanged() {
+    if (this.scene && this.scene.pin) this.scene.pin(this.trail.selectedId(), this.store.link);
+    this.panel();
+    this.chrome();
+    this.rememberPlace();
   }
   filterChanged() {
     resetNet();
@@ -96,44 +122,37 @@ export class Explorer {
     resetNet();
     this.render(true);
   }
-  toggleNet(id) {
-    const target = id === LIBRARIES ? { kind: 'package' } : net().nodes.get(id);
-    if (!target) return;
-    const c = this.trail.current;
-    if (target.kind === 'package') {
-      if (!c.folded.delete(id)) c.folded.add(id);
-      this.keepInPlace(id, () => this.render(true));
-    } else if (target.kind === 'module' || target.kind === 'class') {
-      if (!c.open.delete(id)) c.open.add(id);
-      this.keepInPlace(id, () => this.render(true));
-    }
-  }
   keepInPlace(id, change) {
     const vp = this.vp;
-    const before = this.scene && this.scene.netRects && this.scene.netRects.get(id);
+    const box = (scene) => scene && scene.netRects && scene.netRects.get(scene.shownBoxOf ? scene.shownBoxOf(id) : id);
+    const before = box(this.scene);
     const x0 = before ? vp.x + before.x * vp.s : null, y0 = before ? vp.y + before.y * vp.s : null;
     change();
-    const after = this.scene && this.scene.netRects && this.scene.netRects.get(id);
+    const after = box(this.scene);
     if (before && after) { vp.x = x0 - after.x * vp.s; vp.y = y0 - after.y * vp.s; vp.apply(); }
   }
-  followArrow(ends) {
-    const boxes = ends.map((id) => this.scene.netRects.get(id)).filter(Boolean);
-    if (!boxes.length) return;
-    this.vp.frame(this.scene, boundsOf(boxes));
-    boxes.forEach((box) => flash(box.el));
+  followLink(a, b) {
+    this.store.selectLink(a, b);
+    this.bringIntoView([a, b]);
   }
-  showEverything() {
-    const c = this.trail.current;
-    const keep = c.related;
-    c.related = null;
-    this.keepInPlace(keep, () => this.render(true));
+  preview(fill) {
+    const ex = this.ui.right.querySelector(':scope > .code-panel > .explain');
+    if (!ex) return;
+    if (!fill) {
+      if (this.previewed) ex.replaceChildren(...this.previewed);
+      this.previewed = null;
+      return;
+    }
+    if (!this.previewed) this.previewed = [...ex.childNodes];
+    const box = el('div');
+    fill(box);
+    ex.replaceChildren(...box.childNodes);
   }
   clearSelection() {
     this.trail.selected = null;
-    if (this.scene && this.scene.pin) this.scene.pin(null);
     setCommentPick(null);
     document.querySelectorAll('.node.selected').forEach((n) => n.classList.remove('selected'));
-    this.panel();
+    this.selectionChanged();
   }
   selectNode(n, v, sym) {
     document.querySelectorAll('.node.selected').forEach((q) => q.classList.remove('selected'));
@@ -141,6 +160,13 @@ export class Explorer {
     this.trail.selected = { n, sym };
     this.panel();
     showOnPhone(this.ui.right);
+  }
+  focusNode(sym, id) {
+    const hit = nodeById(this.scene, sym, id);
+    if (!hit) return;
+    this.selectNode(hit.n, hit.v, sym);
+    this.vp.frame(hit.scene, hit.v.headH ? { x: hit.v.x, y: hit.v.y, w: hit.v.headW, h: hit.v.headH } : hit.v);
+    flash(hit.v.el);
   }
   revealLine(sym, line) {
     const found = nodesOnLine(this.scene, sym, line);
@@ -152,48 +178,41 @@ export class Explorer {
     flash(next.v.el);
   }
   mapContext() {
-    return {
+    const actions = {
       refresh: () => { if (this.trail.current.view !== 'fn') this.panel(); },
       go: this.goTo,
       show: (id) => this.showOnMap(id),
-      toggle: (id) => this.toggleNet(id),
-      followArrow: (ends) => this.followArrow(ends),
+      toggle: (id) => this.store.toggle(id),
+      watch: (id) => this.store.watch(id),
+      watched: () => this.store.watched,
+      toggleLines: (key) => this.store.toggleLines(key),
+      followLink: (a, b) => this.followLink(a, b),
+      linkTo: (other) => { const from = this.trail.selectedId(); if (from) this.followLink(from, other); },
+      selectedLink: () => this.store.link,
+      hoverLink: (other) => { const from = this.trail.selectedId(); if (this.scene && this.scene.hoverBetween) this.scene.hoverBetween(from, other); },
+      previewLinks: (pairs) => this.preview(pairs && ((ex) => linkDetails(ex, pairs, actions))),
       selectedId: () => this.trail.selectedId(),
       select: (id) => {
-        this.trail.selected = id;
-        if (this.scene && this.scene.pin) this.scene.pin(id);
-        this.panel();
+        this.store.select(id);
         showOnPhone(this.ui.right);
       },
     };
+    return actions;
   }
   panel() {
-    const { ui, trail } = this;
+    const { ui, trail, store } = this;
+    this.previewed = null;
     if (trail.current.view !== 'fn') {
-      netPanel(ui.right, trail.selectedId(), this.netCtx, codeShown(trail.current, trail.selectedId()));
+      netPanel(ui.right, { selected: trail.selectedId(), link: store.link, shown: codeShown(store, trail.selectedId()), lines: store.lines }, this.netCtx);
       this.comments.decorate();
       return;
     }
-    const ctx = { ...this.blueprints.context('root'), activate: this.goTo, show: (id) => this.showOnMap(id), reveal: (sym, line) => this.revealLine(sym, line) };
+    const ctx = { ...this.blueprints.context('root'), activate: this.goTo, show: (id) => this.showOnMap(id), reveal: (sym, line) => this.revealLine(sym, line), focus: (sym, id) => this.focusNode(sym, id) };
     if (trail.selected && trail.selected.n) codePanel(ui.right, trail.selected.sym, trail.selected.n, ctx);
     else codePanel(ui.right, lookup(trail.current), null, ctx);
     this.comments.decorate();
   }
-  chrome() { paintFrame(this.ui, this.trail.current, this.goTo, this.folds()); }
-  folds() {
-    const map = this.trail.lastMap();
-    const shut = (n) => map.folded.has(n.id) || ((n.kind === 'module' || n.kind === 'class') && !map.open.has(n.id));
-    const isOpen = (id) => net().nodes.has(id) && !net().chain(id).slice(1).some(shut);
-    return { isOpen, toggle: (id) => this.foldFromTree(map, isOpen, id) };
-  }
-  foldFromTree(map, isOpen, id) {
-    const node = net().nodes.get(id);
-    if (!node) return;
-    if (isOpen(id)) { if (node.kind === 'package') map.folded.add(id); else map.open.delete(id); }
-    else for (const n of net().chain(id).slice(1)) { map.folded.delete(n.id); if (n.kind === 'module' || n.kind === 'class') map.open.add(n.id); }
-    if (this.trail.current === map) this.keepInPlace(id, () => this.render(true));
-    else this.chrome();
-  }
+  chrome() { paintFrame(this.ui, this.trail.current, this.goTo, this.store, activeIdOf(this.trail)); }
   rememberPlace() { this.place.remember(this.trail, this.vp); }
   render(keepView) {
     const c = this.trail.current;
@@ -215,9 +234,8 @@ export class Explorer {
     const vp = this.vp;
     const isNet = c.view === 'net';
     const keep = { x: vp.x, y: vp.y, s: vp.s };
-    const filter = isNet ? relatedTo(c.related) : null;
-    this.scene = isNet ? buildPackageScene(c, this.netCtx, filter) : buildFunctionScene(lookup(c), this.blueprints.context('root'));
-    placeMapChips(this.ui.vpHost, isNet ? filterChip(() => this.filterChanged()) : null, filter, () => this.showEverything());
+    this.scene = isNet ? buildPackageScene(this.store, this.netCtx, this.store.filter()) : buildFunctionScene(lookup(c), this.blueprints.context('root'));
+    placeMapChips(this.ui.vpHost, isNet ? filterChip(() => this.filterChanged()) : null);
     vp.setScene(this.scene, keepView ? 'none' : 'start');
     if (keepView) { Object.assign(vp, keep); vp.apply(); }
     else if (isNet && c.focus) zoomToFocus(vp, this.scene, c.focus);
@@ -226,14 +244,29 @@ export class Explorer {
     this.rememberPlace();
     this.watchRelayout(c, keepView);
   }
+  previewWires(wires, scene) {
+    this.preview(wires && ((ex) => wireDetails(ex, wires, (id) => this.focusNode(scene.fnSym, id))));
+  }
+  pickWires(wires, scene) {
+    this.trail.selected = null;
+    document.querySelectorAll('.node.selected').forEach((n) => n.classList.remove('selected'));
+    this.panel();
+    const ex = this.ui.right.querySelector(':scope > .code-panel > .explain');
+    if (ex) { ex.replaceChildren(); wireDetails(ex, wires, (id) => this.focusNode(scene.fnSym, id)); }
+  }
   watchRelayout(c, keepView) {
     this.relayouts = keepView === 'relayout' ? this.relayouts + 1 : 0;
     const sizes = this.scene.sizes || this.scene.nodes.map((n) => ({ el: n.el, w: n.w, h: n.h }));
     if (this.relayouts < 3) watchSizes(sizes, () => { if (this.trail.current === c) this.render('relayout'); });
   }
 }
-function codeShown(c, selectedId) {
-  const shown = new Set(c.open || []);
+function activeIdOf(trail) {
+  const c = trail.current;
+  if (c.view === 'fn') return symbolId({ path: c.path, sym: c.sym });
+  return trail.selectedId() || c.focus || null;
+}
+function codeShown(store, selectedId) {
+  const shown = new Set(store.open);
   if (!selectedId) return shown;
   const chain = net().chain(selectedId);
   const module = chain.find((n) => n.kind === 'module');
@@ -267,25 +300,25 @@ function updateButtons(buttons, trail) {
   buttons.filter.hidden = view === 'fn';
   labelFilterButton(buttons.filter);
 }
-function paintFrame(ui, c, onPick, folds) {
+function paintFrame(ui, c, onPick, store, activeId) {
   const isNet = c.view === 'net';
-  const focusPath = isNet ? (net().nodes.get(c.focus) && net().chain(c.focus).find((n) => n.kind === 'module') || {}).path || null : c.path;
-  const focusFolder = isNet && !focusPath && c.focus && c.focus.startsWith('pkg:') ? c.focus.slice(4) : null;
-  renderSide(ui.left, { currentPath: focusPath, currentSym: isNet ? null : c.sym, currentFolder: focusFolder, onPick, folds });
-  crumbsFor(ui.crumbs, focusPath, isNet ? null : c.sym, onPick, crumbExtra(c, focusPath));
+  const near = isNet && activeId && net().nodes.has(activeId) ? net().chain(activeId) : [];
+  const focusPath = isNet ? (near.find((n) => n.kind === 'module') || {}).path || null : c.path;
+  const focusFolder = isNet && !focusPath && activeId && activeId.startsWith('pkg:') ? activeId.slice(4) : null;
+  renderSide(ui.left, { currentPath: focusPath, currentSym: isNet ? null : c.sym, currentFolder: focusFolder, activeId, onPick, store, filter: store.filter() });
+  crumbsFor(ui.crumbs, focusPath, isNet ? null : c.sym, onPick, crumbExtra(c, focusPath, store));
 }
-function crumbExtra(c, focusPath) {
+function crumbExtra(c, focusPath, store) {
   const isNet = c.view === 'net';
-  const note = isNet ? [c.folded.size ? `· ${c.folded.size} folded` : '', c.open.size ? `· ${c.open.size} open` : ''].filter(Boolean).join(' ') || null : c.open.size ? `· ${c.open.size} unfolded` : null;
+  const note = isNet ? [store.folded.size ? `· ${store.folded.size} folded` : '', store.open.size ? `· ${store.open.size} open` : ''].filter(Boolean).join(' ') || null : c.open.size ? `· ${c.open.size} unfolded` : null;
+  const watching = store.watched && net().nodes.has(store.watched) ? el('button', { class: 'crumb-watch', title: 'Show everything again', onclick: () => store.watch(store.watched) }, `· only what ${netLabel(store.watched)} links to ✕`) : null;
   const units = isNet ? (focusPath ? fileUnits(focusPath) : []) : symbolUnits(c);
   const seen = units.length ? el('label', { class: 'seen-toggle', title: 'Tick once you have reviewed these changes' }, seenBox(units, isNet ? baseName(focusPath) : c.sym), isNet ? 'File seen' : 'Seen') : null;
-  return note || seen ? el('span', { class: 'crumb-extra' }, note, seen) : null;
+  return note || seen || watching ? el('span', { class: 'crumb-extra' }, note, watching, seen) : null;
 }
-function placeMapChips(host, kindChip, filter, onShowAll) {
-  host.querySelectorAll('.focus-chip').forEach((chip) => chip.remove());
+function placeMapChips(host, kindChip) {
   host.querySelectorAll('.show-chip').forEach((chip) => chip.remove());
   if (kindChip) host.append(kindChip);
-  if (filter) host.append(el('div', { class: 'focus-chip' }, el('span', {}, 'Showing what ', el('strong', {}, netLabel(filter.unit)), ` depends on or is used by · ${plural(filter.related.size, 'related module')}`), el('button', { class: 'btn small', title: 'Show every module again', onclick: onShowAll }, '✕ Show all')));
 }
 function zoomToFocus(vp, scene, focus) {
   const box = scene.el.querySelector(`.nb[data-id="${CSS.escape(focus)}"]`);

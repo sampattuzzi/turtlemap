@@ -3,7 +3,7 @@ import { el, speak } from '../core/dom.js';
 import { codePainter } from '../core/highlight.js';
 import { ensureOutline, outlineFor } from '../core/project.js';
 import { fileDiff } from '../core/review.js';
-import { linkSections } from './links.js';
+import { linkDetails, linkSections } from './links.js';
 import { DIFF_SIGN, DIFF_WORD, diffBadge, netLabel, plural, refOf, summaryOf } from './boxes.js';
 function moduleOf(id) { const c = net().chain(id); const m = c.find((n) => n.kind === 'module' || n.kind === 'libmodule'); return m ? m.name : null; }
 const PANEL_MODULES = 30;
@@ -12,9 +12,9 @@ function refreshSoon(refresh) {
   if (!refresh || refreshTimer) return;
   refreshTimer = setTimeout(() => { refreshTimer = null; refresh(); }, 60);
 }
-function foldedRows(effective, refresh) {
+function foldedRows(effective, lines, refresh) {
   const N = net();
-  const outline = new OutlineRows(N, effective);
+  const outline = new OutlineRows(N, effective, lines);
   const open = [...N.nodes.values()].filter((n) => n.kind === 'module' && effective.has(n.id));
   for (const m of open.slice(0, PANEL_MODULES)) {
     outline.rows.push({ banner: true, text: m.path, id: m.id, diff: fileDiff(m.path) });
@@ -31,9 +31,10 @@ const ITEM_FOLDS = new Map([
   ['stmt', (it) => (it.multi ? '⋯' : null)],
 ]);
 class OutlineRows {
-  constructor(N, effective) {
+  constructor(N, effective, lines) {
     this.N = N;
     this.effective = effective;
+    this.lines = lines;
     this.rows = [];
   }
   add(it, path, cls) {
@@ -41,9 +42,16 @@ class OutlineRows {
     const diff = it.diff || null;
     for (const [no, text] of it.decorators || []) this.rows.push({ no, text, diff, path });
     const fold = ITEM_FOLDS.get(it.kind);
-    if (fold) this.rows.push({ no: it.no, text: it.text, fold: fold(it), diff, path });
+    if (fold) this.folded(it, fold(it), diff, path);
     else if (it.kind === 'def') this.def(it, path, cls ? `m:${path}:${qual}` : `fn:${path}:${qual}`, diff);
     else if (it.kind === 'class') this.cls(it, path, qual, diff);
+  }
+  folded(it, fold, diff, path) {
+    const more = it.more || [];
+    if (!more.length) { this.rows.push({ no: it.no, text: it.text, fold, diff, path }); return; }
+    const key = `${path}:${it.no}`, open = this.lines.has(key);
+    this.rows.push({ no: it.no, text: it.text, fold: open ? 'unfolded' : fold || '⋯', lines: key, diff, path });
+    if (open) for (const [no, text] of more) this.rows.push({ no, text, diff, path });
   }
   def(it, path, id, diff) {
     this.rows.push({ no: it.no, text: it.text, fold: 'body', id: this.known(id), def: true, diff, path });
@@ -58,18 +66,20 @@ class OutlineRows {
     return this.N.nodes.has(id) ? id : null;
   }
 }
-export function netPanel(container, selId, ctx, effective) {
+export function netPanel(container, here, ctx) {
+  const { selected: selId, link, shown: effective, lines } = here;
   container.querySelectorAll(':scope > :not(.resize-bar)').forEach((c) => c.remove());
   const ex = el('div', { class: 'explain' });
   const panel = el('div', { class: 'code-panel' }, ex);
   container.append(panel);
   const n = selId ? net().nodes.get(selId) : null;
-  if (n) explainMapNode(ex, n, selId, ctx);
+  if (link) linkDetails(ex, [link], ctx);
+  else if (n) explainMapNode(ex, n, selId, ctx);
   else if (DIFF) explainComparison(ex, ctx);
   else explainFoldedCode(ex);
   const cv = el('div', { class: 'code-view folded' });
   const paint = codePainter();
-  for (const r of foldedRows(effective || new Set(), ctx.refresh)) cv.append(foldedRowEl(r, selId, ctx, effective, paint));
+  for (const r of foldedRows(effective, lines, ctx.refresh)) cv.append(foldedRowEl(r, selId, ctx, effective, paint));
   panel.append(cv);
   const hl = cv.querySelector('.hl'); if (hl) requestAnimationFrame(() => hl.scrollIntoView({ block: 'nearest' }));
 }
@@ -96,16 +106,17 @@ function explainFoldedCode(ex) {
 }
 function foldedRowEl(r, selId, ctx, effective, paint) {
   const located = r.path && r.no && r.diff !== 'removed';
-  const row = el('div', { class: foldedRowClass(r, selId), 'data-id': r.id || null, 'data-path': located ? r.path : null, 'data-line': located ? r.no : null, title: r.diff ? DIFF_WORD[r.diff] : null },
+  const row = el('div', { class: foldedRowClass(r, selId), 'data-id': r.id || null, 'data-lines': r.lines || null, 'data-path': located ? r.path : null, 'data-line': located ? r.no : null, title: r.diff ? DIFF_WORD[r.diff] : r.lines ? 'Click to unfold or fold' : null },
     el('span', { class: 'no' }, foldedRowNumber(r, effective)),
     DIFF ? el('span', { class: 'sign' }, r.diff ? DIFF_SIGN[r.diff] : '') : null,
     el('span', { class: 'tx' }, foldedRowText(r, paint)),
     r.fold ? foldChip(r.fold) : null);
   if (r.id) followFoldedRow(row, r, ctx);
+  else if (r.lines) row.addEventListener('click', () => ctx.toggleLines(r.lines));
   return row;
 }
 function foldedRowClass(r, selId) {
-  return `ln ${r.banner ? 'banner' : ''} ${r.id ? 'clickable' : ''} ${r.dim ? 'dimrow' : ''} ${r.id && r.id === selId ? 'hl' : ''} ${r.diff ? `diff-${r.diff}` : ''}`;
+  return `ln ${r.banner ? 'banner' : ''} ${r.id || r.lines ? 'clickable' : ''} ${r.dim ? 'dimrow' : ''} ${r.id && r.id === selId ? 'hl' : ''} ${r.diff ? `diff-${r.diff}` : ''}`;
 }
 function foldedRowNumber(r, effective) {
   if (r.banner) return effective.has(r.id) ? '▾' : '▸';
@@ -117,6 +128,7 @@ function foldedRowText(r, paint) {
 }
 function foldChip(fold) {
   const body = fold === 'body';
+  if (fold === 'unfolded') return el('span', { class: 'fold-chip open', title: 'Fold it again' }, '▴');
   return el('span', { class: 'fold-chip', title: body ? 'Folded' : fold }, body ? '⋯' : fold);
 }
 function followFoldedRow(row, r, ctx) {

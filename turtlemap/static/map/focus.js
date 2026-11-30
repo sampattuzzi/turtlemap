@@ -6,10 +6,11 @@ export function resetNet() { clearNetCache(); FOCUS_CACHE.clear(); }
 export function revealHidden(ids) {
   const N = net();
   const missing = ids.filter((id) => !N.nodes.has(id));
-  if (!missing.length) return;
+  if (!missing.length) return false;
   if (missing.some((id) => isTestPath(id.slice(id.indexOf(':') + 1).split(':')[0]))) { settings.tests = true; saveSettings(); }
   showAnyway(missing);
   resetNet();
+  return true;
 }
 const UNIT_KINDS = new Set(['module', 'libmodule']);
 export function focusUnitOf(id) {

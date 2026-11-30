@@ -95,7 +95,7 @@ export class CommentControls {
     const ids = anchored.filter((i) => net().nodes.has(i));
     const onScreen = trail.current.view === 'net' && ids.length && ids.every((i) => scene.netRects && net().chain(i).some((n) => scene.netRects.has(n.id)));
     if (onScreen || !ids.length) { this.redecorate(); return; }
-    this.explorer.open(this.explorer.mapShowing(ids, ids[0], null));
+    this.explorer.open(this.explorer.mapShowing(ids, ids[0]));
   }
   showInBlueprint(anchor) {
     const { trail } = this.explorer;
@@ -105,7 +105,7 @@ export class CommentControls {
   }
   showFile(path) {
     revealHidden([`mod:${path}`]);
-    this.explorer.open(this.explorer.mapShowing([`mod:${path}`], `mod:${path}`, null));
+    this.explorer.open(this.explorer.mapShowing([`mod:${path}`], `mod:${path}`));
   }
   redecorate() {
     this.explorer.chrome();
