@@ -25,8 +25,15 @@ export class ViewStore {
   toggle(id) {
     const node = id === LIBRARIES ? { id, kind: 'package' } : net().nodes.get(id);
     if (!node) return;
-    if (this.isOpen(id)) this.shut(node); else this.expand(id);
+    if (this.isOpen(id)) this.shut(node);
+    else {
+      this.expand(id);
+      this.collapseInside(id);
+    }
     this.changed('layout', id);
+  }
+  collapseInside(id) {
+    for (const inner of [...this.open]) if (inner !== id && net().contains(id, inner)) this.open.delete(inner);
   }
   reveal(ids) {
     const before = this.shape();

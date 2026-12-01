@@ -35,7 +35,8 @@ A package diagram: folders as nested frames, modules as boxes, and the
 dependencies between modules as ribbons. Click a folder's heading to fold it
 into one box, and click a folded folder to open it again. Click the **▸** on a
 module to open it into its classes and functions, and on a class to show its
-methods; ribbons then attach to whatever is showing. Large projects start with
+methods; ribbons then attach to whatever is showing. Whatever you open starts
+with everything inside it collapsed. Large projects start with
 their side folders (such as `tests/`) and deepest folders folded.
 
 The map, the **Files** and **Changes** trees, the code panel and the

@@ -68,6 +68,7 @@ PRICING = "mod:shop/pricing.py"
 ORDERS = "mod:shop/orders.py"
 REPORT = "mod:shop/report.py"
 NOTES = "mod:notes/text.py"
+ORDER = "cls:shop/orders.py:Order"
 
 
 @dataclass
@@ -167,6 +168,23 @@ def test_expanding_a_class_in_the_files_tree_shows_its_methods_on_both(
 
     expect(tree_row(page, "m:shop/orders.py:Order.cost")).to_have_count(1)
     expect(map_box(page, "m:shop/orders.py:Order.cost")).to_have_count(1)
+
+
+def test_expanding_a_module_leaves_its_classes_collapsed(page: Page) -> None:
+    tree_row(page, ORDERS).locator(".chev").click()
+
+    expect_collapsed(page, ORDER)
+
+
+def test_expanding_a_module_again_collapses_the_classes_opened_inside_it_before(
+    page: Page,
+) -> None:
+    tree_row(page, ORDERS).locator(".chev").click()
+    tree_row(page, ORDER).locator(".chev").click()
+    tree_row(page, ORDERS).locator(".chev").click()
+    map_box(page, ORDERS).locator("button.chev").click()
+
+    expect_collapsed(page, ORDER)
 
 
 def test_clicking_a_box_on_the_map_marks_it_in_the_files_tree(page: Page) -> None:
@@ -359,6 +377,14 @@ def expect_shown(page: Page, shown: list[str], hidden: list[str]) -> None:
     for node in hidden:
         expect(map_box(page, node)).to_have_count(0)
         expect(tree_row(page, node)).to_have_count(0)
+
+
+def expect_collapsed(page: Page, node: str) -> None:
+    expect(map_box(page, node)).to_have_class(make_class_pattern("leaf"))
+    expect(tree_row(page, node).locator(".chev")).to_have_text("▸")
+    expect(
+        page.locator(f'.panel.left .tree-row[data-id^="m:{node[4:]}."]')
+    ).to_have_count(0)
 
 
 def expect_connection_in_pane(page: Page, start: str, end: str, symbol: str) -> None:
