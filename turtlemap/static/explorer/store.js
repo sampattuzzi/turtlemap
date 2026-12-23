@@ -32,17 +32,30 @@ export class ViewStore {
     }
     this.changed('layout', id);
   }
-  collapseInside(id) {
-    for (const inner of [...this.open]) if (inner !== id && net().contains(id, inner)) this.open.delete(inner);
+  collapseInside(id, keep = null) {
+    const kept = (inner) => keep && net().contains(keep, inner);
+    for (const inner of [...this.open]) if (inner !== id && net().contains(id, inner) && !kept(inner)) this.open.delete(inner);
+    const node = net().nodes.get(id);
+    if (node) for (const child of node.children) if (child.kind === 'package' && child.id !== keep) this.folded.add(child.id);
   }
   reveal(ids) {
     const before = this.shape();
-    for (const id of ids) for (const n of net().chain(id).slice(1, -1)) this.unshut(n);
+    for (const id of ids) this.openTowards(id);
     return this.shape() !== before;
   }
   expand(id) {
     if (id === LIBRARIES) { this.folded.delete(LIBRARIES); return; }
-    for (const n of net().chain(id).slice(1)) this.unshut(n);
+    this.openTowards(id);
+    this.unshut(net().nodes.get(id));
+  }
+  openTowards(id) {
+    const chain = net().chain(id).slice(1);
+    const hidden = chain.findIndex((n) => this.isShut(n));
+    if (hidden < 0) return;
+    for (let i = hidden; i < chain.length - 1; i++) {
+      this.collapseInside(chain[i].id, chain[i + 1].id);
+      this.unshut(chain[i]);
+    }
   }
   shut(node) {
     if (OPENABLE.has(node.kind)) this.open.delete(node.id); else this.folded.add(node.id);

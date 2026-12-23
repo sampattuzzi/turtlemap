@@ -62,6 +62,18 @@ SHOP = {
         def shout(words: str) -> str:
             return words.upper()
     """,
+    "shop/stock/levels.py": """
+        def low(count: int) -> bool:
+            return count < 3
+    """,
+    "shop/stock/bins/racks.py": """
+        def rack(name: str) -> str:
+            return name.title()
+    """,
+    "shop/tills/drawers/coins.py": """
+        def count(coins: list[int]) -> int:
+            return sum(coins)
+    """,
 }
 
 PRICING = "mod:shop/pricing.py"
@@ -69,6 +81,12 @@ ORDERS = "mod:shop/orders.py"
 REPORT = "mod:shop/report.py"
 NOTES = "mod:notes/text.py"
 ORDER = "cls:shop/orders.py:Order"
+SHOP_FOLDER = "pkg:shop"
+STOCK = "pkg:shop/stock"
+LEVELS = "mod:shop/stock/levels.py"
+RACKS = "mod:shop/stock/bins/racks.py"
+TILLS = "pkg:shop/tills"
+COINS = "mod:shop/tills/drawers/coins.py"
 
 
 @dataclass
@@ -185,6 +203,47 @@ def test_expanding_a_module_again_collapses_the_classes_opened_inside_it_before(
     map_box(page, ORDERS).locator("button.chev").click()
 
     expect_collapsed(page, ORDER)
+
+
+def test_opening_a_folder_on_the_map_leaves_its_subfolders_folded(
+    page: Page,
+) -> None:
+    folder_heading(page, SHOP_FOLDER).click()
+    map_box(page, SHOP_FOLDER).click()
+
+    expect_folded(page, STOCK)
+    expect_shown(page, [ORDERS], hidden=[LEVELS, RACKS])
+
+
+def test_opening_a_folder_in_the_files_tree_leaves_its_subfolders_folded(
+    page: Page,
+) -> None:
+    tree_row(page, SHOP_FOLDER).locator(".chev").click()
+    tree_row(page, SHOP_FOLDER).locator(".chev").click()
+
+    expect_folded(page, STOCK)
+    expect_shown(page, [ORDERS], hidden=[LEVELS, RACKS])
+
+
+def test_opening_a_subfolder_shows_only_what_is_directly_inside_it(
+    page: Page,
+) -> None:
+    tree_row(page, SHOP_FOLDER).locator(".chev").click()
+    tree_row(page, SHOP_FOLDER).locator(".chev").click()
+    tree_row(page, STOCK).locator(".chev").click()
+
+    expect_folded(page, "pkg:shop/stock/bins")
+    expect_shown(page, [LEVELS], hidden=[RACKS])
+
+
+def test_finding_a_file_in_a_folded_folder_leaves_the_folders_beside_it_folded(
+    page: Page,
+) -> None:
+    tree_row(page, SHOP_FOLDER).locator(".chev").click()
+    find(page, "racks.py")
+
+    expect_shown(page, [RACKS, LEVELS], hidden=[COINS])
+    expect_folded(page, TILLS)
 
 
 def test_clicking_a_box_on_the_map_marks_it_in_the_files_tree(page: Page) -> None:
@@ -337,6 +396,12 @@ def make_blueprint(page: Page, module: str, function: str) -> None:
     expect(page.locator(".scene .node").first).to_be_visible()
 
 
+def find(page: Page, text: str) -> None:
+    page.locator("button[data-find]").click()
+    page.locator("#palette-input").fill(text)
+    page.locator("#palette-input").press("Enter")
+
+
 def make_class_pattern(name: str) -> re.Pattern[str]:
     return re.compile(rf"(^|\s){name}(\s|$)")
 
@@ -347,6 +412,10 @@ def tree_row(page: Page, node: str) -> Locator:
 
 def map_box(page: Page, node: str) -> Locator:
     return page.locator(f'#app .package-scene .nb[data-id="{node}"]')
+
+
+def folder_heading(page: Page, node: str) -> Locator:
+    return page.locator(f'#app .package-scene .pd-folder[data-id="{node}"] > .nhead')
 
 
 def pane_link(page: Page, node: str) -> Locator:
@@ -385,6 +454,11 @@ def expect_collapsed(page: Page, node: str) -> None:
     expect(
         page.locator(f'.panel.left .tree-row[data-id^="m:{node[4:]}."]')
     ).to_have_count(0)
+
+
+def expect_folded(page: Page, node: str) -> None:
+    expect(map_box(page, node)).to_have_class(make_class_pattern("leaf"))
+    expect(tree_row(page, node).locator(".chev")).to_have_text("▸")
 
 
 def expect_connection_in_pane(page: Page, start: str, end: str, symbol: str) -> None:
