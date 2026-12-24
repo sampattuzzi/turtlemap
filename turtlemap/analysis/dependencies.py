@@ -5,17 +5,17 @@ from typing import Any
 from turtlemap.analysis import model as m
 from turtlemap.analysis.fields import module_constants
 from turtlemap.analysis.kinds import Kinds, main_type
-from turtlemap.analysis.resolution.declarations import ConstantRef, Declarations
-from turtlemap.analysis.resolution.facts import Facts, FieldRef, Target
+from turtlemap.analysis.resolution.declarations import Declarations
+from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis.resolution.resolver import resolve_function, resolve_value
-from turtlemap.analysis.type_parameters import FoundParameter, bound_names
+from turtlemap.analysis.resolution.targets import Target, target_id
+from turtlemap.analysis.type_parameters import bound_names
 from turtlemap.analysis.types import TypeSystem
 from turtlemap.analysis.workspace.parsed import (
     ExternalRef,
     ParsedClass,
     ParsedFunction,
     ParsedModule,
-    Resolved,
     SymbolRef,
 )
 
@@ -37,7 +37,7 @@ class DependencyCollector:
             for name in bound_names(found.parameter):
                 self.link(
                     found.id,
-                    self.node_id(self.types.workspace.resolve(module, name)),
+                    self.target_id(self.types.workspace.resolve(module, name)),
                     "bound",
                 )
         for parsed in module.classes.values():
@@ -80,23 +80,10 @@ class DependencyCollector:
         if label:
             entry["labels"].add(label)
 
-    def node_id(self, resolved: Resolved | None) -> str | None:
-        workspace = self.types.workspace
-        if isinstance(resolved, SymbolRef):
-            if workspace.parsed_class(resolved) is not None:
-                return f"cls:{resolved.path}:{resolved.sym}"
-            function = workspace.parsed_function(resolved)
-            if function is not None:
-                return f"{'m' if function.class_qualname else 'fn'}:{resolved.path}:{resolved.sym}"
-            return None
-        if isinstance(resolved, ExternalRef):
-            self.external_names.add((resolved.module, resolved.name))
-            return (
-                f"libn:{resolved.module}.{resolved.name}"
-                if resolved.name
-                else f"libmod:{resolved.module}"
-            )
-        return None
+    def target_id(self, target: Target | None) -> str | None:
+        if isinstance(target, ExternalRef):
+            self.external_names.add((target.module, target.name))
+        return target_id(self.types.workspace, target)
 
     def _collect_constant(
         self, module: ParsedModule, name: str, statement: m.Assign
@@ -129,20 +116,11 @@ class DependencyCollector:
     def _link_type(self, source: str, kinds: Kinds) -> None:
         ref = main_type(kinds).ref
         if ref is not None:
-            self.link(source, self.node_id(ref), "uses")
+            self.link(source, self.target_id(ref), "uses")
 
     def _link_references(self, source: str, facts: Facts) -> None:
         for reference in facts.references:
-            self.link(source, self._target_id(reference.target), reference.kind)
-
-    def _target_id(self, target: Target) -> str | None:
-        if isinstance(target, FieldRef):
-            return f"f:{target.owner.path}:{target.owner.sym}.{target.name}"
-        if isinstance(target, ConstantRef):
-            return f"c:{target.path}:{target.name}"
-        if isinstance(target, FoundParameter):
-            return target.id
-        return self.node_id(target)
+            self.link(source, self.target_id(reference.target), reference.kind)
 
     def _collect_class(self, module: ParsedModule, parsed: ParsedClass) -> None:
         ref = SymbolRef(module.path, parsed.qualname)
@@ -152,7 +130,7 @@ class DependencyCollector:
         ):
             self.link(class_id, found.id, "uses")
         for label, base in self.types.workspace.base_classes(ref):
-            target = self.node_id(base)
+            target = self.target_id(base)
             last = label.split("[")[0].rsplit(".", 1)[-1]
             is_protocol = last in module.language.profile.types.interface_bases or (
                 isinstance(base, SymbolRef)
@@ -166,7 +144,7 @@ class DependencyCollector:
                 if held is not None:
                     self.link(
                         f"f:{module.path}:{parsed.qualname}.{field.name}",
-                        self.node_id(held),
+                        self.target_id(held),
                         "has",
                         field.name,
                     )

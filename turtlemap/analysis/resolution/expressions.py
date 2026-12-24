@@ -1,5 +1,4 @@
 from collections.abc import Callable, Iterable
-from dataclasses import replace
 from typing import Protocol, TypeVar
 
 from turtlemap.analysis import model as m
@@ -13,7 +12,8 @@ from turtlemap.analysis.kinds import (
     main_type,
 )
 from turtlemap.analysis.resolution.declarations import Declarations
-from turtlemap.analysis.resolution.facts import Facts, FieldRef
+from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.targets import FieldRef
 from turtlemap.analysis.resolution.scope import Scope
 from turtlemap.analysis.types import PinType, literal_type
 from turtlemap.analysis.workspace.parsed import ParsedModule, Resolved, SymbolRef
@@ -23,7 +23,7 @@ BOOL = PinType("bool", "bool")
 STR = PinType("str", "str")
 
 _Expression = TypeVar("_Expression", bound=m.Expr)
-_Handler = Callable[[m.Expr], Kinds]
+_Handler = Callable[["Expressions", m.Expr], Kinds]
 
 
 class Bodies(Protocol):
@@ -51,34 +51,14 @@ class Expressions:
         self._facts = facts
         self._names = facts.names
         self._bodies = bodies
-        self._handlers = dict(
-            [
-                _on(m.Name, self._name),
-                _on(m.Member, lambda e: self._member(e, called=False)),
-                _on(m.Call, lambda e: self._call(e, awaited=False)),
-                _on(m.Await, self._await),
-                _on(m.Literal, lambda e: known(literal_type(e.value))),
-                _on(m.Logical, self._logical),
-                _on(m.Binary, self._binary),
-                _on(m.Unary, self._unary),
-                _on(m.Compare, self._compare),
-                _on(m.Conditional, self._conditional),
-                _on(m.Subscript, self._subscript),
-                _on(m.Template, lambda e: self._made(e, STR)),
-                _on(m.Sequence, self._sequence),
-                _on(m.Mapping, self._mapping),
-                _on(m.Comprehension, self._comprehension),
-                _on(m.Function, self._bodies.function),
-                _on(m.AssignExpr, self._assign),
-                _on(m.AugAssignExpr, self._augmented),
-                _on(m.Spread, lambda e: self.value(e.value)),
-                _on(m.Interpolation, self._interpolation),
-            ]
-        )
 
     def value(self, expression: m.Expr) -> Kinds:
-        handler = self._handlers.get(type(expression))
-        kinds = handler(expression) if handler is not None else self._parts(expression)
+        handler = _HANDLERS.get(type(expression))
+        kinds = (
+            handler(self, expression)
+            if handler is not None
+            else self._parts(expression)
+        )
         self._facts.record(expression, kinds)
         return kinds
 
@@ -123,13 +103,11 @@ class Expressions:
         return self._names.find(name.id).kinds
 
     def _refer_to_global(self, node: m.Node, dotted: str) -> None:
-        constant = self._declarations.constant(self._module, dotted)
-        if constant is not None:
-            self._facts.refer(node, "reads", constant)
-            return
-        resolved = self._names.find(dotted).resolved
-        if isinstance(resolved, SymbolRef):
-            self._facts.refer(node, "uses", resolved)
+        name = self._names.find(dotted)
+        if name.constant is not None:
+            self._facts.refer(node, "reads", name.constant)
+        elif isinstance(name.resolved, SymbolRef):
+            self._facts.refer(node, "uses", name.resolved)
 
     def _type_name(self, node: m.TypeName) -> None:
         head = node.dotted.split(".")[0]
@@ -383,10 +361,36 @@ def _listed(entry: tuple[str, str] | None) -> Kinds:
 
 
 def _on(
-    kind: type[_Expression], handle: Callable[[_Expression], Kinds]
+    kind: type[_Expression], handle: Callable[[Expressions, _Expression], Kinds]
 ) -> tuple[type[m.Expr], _Handler]:
-    def run(expression: m.Expr) -> Kinds:
+    def run(expressions: Expressions, expression: m.Expr) -> Kinds:
         assert isinstance(expression, kind)
-        return handle(expression)
+        return handle(expressions, expression)
 
     return kind, run
+
+
+_HANDLERS: dict[type[m.Expr], _Handler] = dict(
+    [
+        _on(m.Name, Expressions._name),
+        _on(m.Member, lambda own, e: own._member(e, called=False)),
+        _on(m.Call, lambda own, e: own._call(e, awaited=False)),
+        _on(m.Await, Expressions._await),
+        _on(m.Literal, lambda own, e: known(literal_type(e.value))),
+        _on(m.Logical, Expressions._logical),
+        _on(m.Binary, Expressions._binary),
+        _on(m.Unary, Expressions._unary),
+        _on(m.Compare, Expressions._compare),
+        _on(m.Conditional, Expressions._conditional),
+        _on(m.Subscript, Expressions._subscript),
+        _on(m.Template, lambda own, e: own._made(e, STR)),
+        _on(m.Sequence, Expressions._sequence),
+        _on(m.Mapping, Expressions._mapping),
+        _on(m.Comprehension, Expressions._comprehension),
+        _on(m.Function, lambda own, e: own._bodies.function(e)),
+        _on(m.AssignExpr, Expressions._assign),
+        _on(m.AugAssignExpr, Expressions._augmented),
+        _on(m.Spread, lambda own, e: own.value(e.value)),
+        _on(m.Interpolation, Expressions._interpolation),
+    ]
+)

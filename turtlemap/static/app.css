@@ -152,7 +152,8 @@ button { cursor: pointer; }
 .scene > .layer { position: absolute; left: 0; top: 0; }
 .wire { fill: none; stroke-width: 2; }
 .wire.exec { stroke: var(--exec); stroke-width: 3; }
-.wire.hot { stroke-width: 3.6; }
+.wire.hot, .wire.picked { stroke-width: 3.6; }
+.wire.picked { filter: drop-shadow(0 0 3px var(--accent)); }
 .wire-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
 .pin.pin-hot { background: color-mix(in srgb, var(--pin-c) 26%, transparent); border-radius: 4px; box-shadow: 0 0 0 1px var(--pin-c); }
 .pin.pin-hot .pname { color: var(--fg); font-weight: 600; }
@@ -663,11 +664,16 @@ body:has(.update-note) .live-note { bottom: 72px; }
 .crumb-watch { border: 0; background: none; padding: 0 4px; color: var(--accent); font: inherit; cursor: pointer; }
 .crumb-watch:hover { text-decoration: underline; }
 .explain .link-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; }
-.explain .link-node, .explain .link-atoms .link-end, .explain .pin-list .link-end, .explain .wire-ends .link-end { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.explain .link-node, .explain .link-atoms .link-end, .explain .pin-list .link-end, .explain .wire-ends .link-end, .explain .wire-kind .link-end, .explain .node-links .link-end { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .explain .link-node:hover, .explain .link-end:hover { text-decoration: underline; }
 .explain .link-atoms { display: grid; grid-template-columns: minmax(0, auto) auto minmax(0, auto) auto; justify-content: start; gap: 3px 8px; font-family: var(--font-pin); font-size: 0.88em; align-items: baseline; }
 .explain .pin-list { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 3px 10px; font-family: var(--font-pin); font-size: 0.88em; align-items: baseline; }
 .explain .pin-row { display: contents; }
+.explain .pin-name .link-end { color: inherit; }
+.explain .pin-kind { font-size: 0.92em; }
+.explain .wire-kind { font-family: var(--font-pin); font-size: 0.92em; }
+.explain .node-links { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-family: var(--font-pin); font-size: 0.88em; }
+.explain .link-home { color: var(--fg-dim); }
 .explain .pin-ends { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .explain .wire-ends { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; font-family: var(--font-pin); font-size: 0.92em; }
 .fold-chip.open { color: var(--accent); }

@@ -33,6 +33,7 @@ class Pin:
     type: PinType
     literal: str | None = None
     cell: bool = False
+    links: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"name": self.name, "type": self.type.to_json()}
@@ -40,6 +41,8 @@ class Pin:
             out["lit"] = self.literal
         if self.cell:
             out["cell"] = True
+        if self.links:
+            out["links"] = list(self.links)
         return out
 
 
@@ -54,6 +57,7 @@ class GraphNode:
     target: SymbolRef | None = None
     runs: SymbolRef | None = None
     external: str | None = None
+    links: tuple[str, ...] = ()
     notes: list[str] = field(default_factory=list)
     code: str | None = None
     exec_in: bool = False
@@ -86,6 +90,8 @@ class GraphNode:
             out["target"] = self.target.to_json()
         if self.runs is not None:
             out["runs"] = self.runs.to_json()
+        if self.links:
+            out["links"] = list(self.links)
         if self.external is not None:
             out["external"] = self.external
         if self.notes:
@@ -261,9 +267,10 @@ class Graph:
         pin_type: PinType,
         *,
         cell: bool = False,
+        links: tuple[str, ...] = (),
     ) -> Value:
         unique = unused_name(name, {pin.name for pin in node.outs})
-        node.outs.append(Pin(unique, pin_type, cell=cell))
+        node.outs.append(Pin(unique, pin_type, cell=cell, links=links))
         return Value(pin_type, node.id, unique, reference=cell)
 
     def named(self, value: Value, name: str) -> Value:

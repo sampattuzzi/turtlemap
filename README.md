@@ -134,8 +134,12 @@ blueprints.
 - **Hover over a wire** to see both ends and its full type in the panel
   below. **Click it** to keep them there and zoom out until both ends fit on
   screen.
-- **Click a node** to list its inputs and outputs in the panel, with the node
-  each one comes from or goes to. Click one to go to that node.
+- **Click a node** to see what it runs, builds, reads or sets, and to list its
+  inputs and outputs. The start of a function lists the calls to it instead.
+  Click an input or output to select its wire.
+- **Click either end of a wire** in the panel to go to that node, or click its
+  type to see the class on the map. After an `if`, a value may list more than
+  one type, and a call more than one method.
 - **Nodes read like the code.** A node has no title: its body is its code,
   laid out one part per row, such as `len(`, the argument, then `)`. Each
   input sits on the left edge, labelled with the value it reads or its
@@ -442,8 +446,9 @@ that (the map, blueprints and queries) works only on the model.
 | `analysis/model.py` | The shared model of the code |
 | `analysis/workspace/` | Finds source files and resolves names across them |
 | `analysis/symbols.py` | Lists each module's classes, fields, functions and constants |
+| `analysis/resolution/` | Works through a function in order to find what each name, call and value is |
 | `analysis/dependencies.py` | Builds the arrows on the map |
-| `analysis/blueprint/` | Builds a function's blueprint |
+| `analysis/blueprint/` | Builds a function's blueprint from what `resolution/` found, looking nothing up itself |
 | `analysis/outline.py` | Builds the folded code under the map |
 | `analysis/structure.py`, `analysis/metrics/` | Answer the agent's structure questions |
 | `analysis/diff/` | Compares two git revisions |

@@ -3,7 +3,6 @@ from dataclasses import replace
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.callees import FUNCTION_PIN
-from turtlemap.analysis.blueprint.canvas import GraphNode
 from turtlemap.analysis.blueprint.statements.bindings import Bindings
 from turtlemap.analysis.blueprint.statements.context import BuildContext
 from turtlemap.analysis.blueprint.values import CALLABLE, Signature, Value

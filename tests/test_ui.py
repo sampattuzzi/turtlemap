@@ -119,6 +119,7 @@ OFFERS = "mod:shop/offers.py"
 DISCOUNT = "cls:shop/offers.py:Discount"
 DOUBLE_DISCOUNT = "cls:shop/offers.py:DoubleDiscount"
 NOTES = "mod:notes/text.py"
+PRICE = "cls:shop/pricing.py:Price"
 ORDER = "cls:shop/orders.py:Order"
 SHOP_FOLDER = "pkg:shop"
 STOCK = "pkg:shop/stock"
@@ -389,18 +390,57 @@ def test_selecting_a_blueprint_node_lists_its_inputs_and_outputs(page: Page) -> 
     expect(page.locator(".explain")).to_contain_text("Outputs")
 
 
-def test_clicking_an_input_in_the_pane_focuses_the_node_it_comes_from(
+def test_clicking_an_input_in_the_pane_selects_its_wire(page: Page) -> None:
+    make_picked_wire(page)
+
+    expect(page.locator(".scene .wire.picked")).to_have_count(1)
+    expect(page.locator(".explain .kind").first).to_have_text("Wire")
+    expect(page.locator(".explain .wire-ends .link-end")).to_have_count(2)
+
+
+def test_clicking_the_start_of_a_wire_selects_the_node_it_comes_from(
     page: Page,
 ) -> None:
-    make_blueprint(page, ORDERS, "fn:shop/orders.py:best")
-    blueprint_node(page, "cheapest").click()
-    page.locator(".explain .pin-list").first.locator(
-        ".link-end", has_text="prices"
-    ).click()
+    make_picked_wire(page)
+    page.locator(".explain .wire-ends .link-end").first.click()
 
     expect(page.locator(".scene .node.selected")).to_have_class(
         make_class_pattern("k-entry")
     )
+    expect(page.locator(".scene .wire.picked")).to_have_count(0)
+
+
+def test_clicking_the_type_of_a_wire_shows_the_class_on_the_map(page: Page) -> None:
+    make_picked_wire(page)
+    page.locator(".explain .wire-kind .link-end").click()
+
+    expect(map_box(page, PRICE)).to_be_visible()
+    expect(page.locator(".explain h2")).to_contain_text("Price")
+
+
+def test_a_call_node_links_to_the_function_it_runs(page: Page) -> None:
+    make_blueprint(page, ORDERS, "fn:shop/orders.py:best")
+    blueprint_node(page, "cheapest").click()
+    page.locator(".explain .node-links .link-end").click()
+
+    expect(map_box(page, "fn:shop/pricing.py:cheapest")).to_be_visible()
+
+
+def test_a_node_that_sets_a_property_links_to_it(page: Page) -> None:
+    make_constructor_blueprint(page)
+    blueprint_node(page, "Set self.price").click()
+
+    expect(page.locator(".explain .node-links .link-end")).to_have_attribute(
+        "data-map-link", "f:shop/orders.py:Order.price"
+    )
+
+
+def test_the_start_node_lists_the_calls_to_the_function(page: Page) -> None:
+    make_blueprint(page, DESK, "fn:shop/desk.py:take_order")
+    page.locator(".scene .node.k-entry").click()
+    page.locator(".explain .call-row", has_text="quote").click()
+
+    expect_unfolded_in(page, "take_order", "quote")
 
 
 def test_hovering_a_wire_shows_it_in_the_pane_not_a_card(page: Page) -> None:
@@ -539,6 +579,14 @@ def test_a_super_call_to_the_base_is_not_a_call_to_the_overriding_method(
     expect(page.locator(".call-sites .call-row")).to_have_text(
         ["chargeshop/offers.py:20through Offer.apply"]
     )
+
+
+def make_picked_wire(page: Page) -> None:
+    make_blueprint(page, ORDERS, "fn:shop/orders.py:best")
+    blueprint_node(page, "cheapest").click()
+    page.locator(".explain .pin-list").first.locator(
+        ".link-end", has_text="prices"
+    ).last.click()
 
 
 def make_constructor_blueprint(page: Page) -> None:

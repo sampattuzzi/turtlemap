@@ -114,9 +114,12 @@ export class Scene {
     const hit = e.target.closest('.wire-hit');
     if (!hit || !this.svg.contains(hit) || !this.ctx || !this.ctx.frame) return;
     e.stopPropagation();
-    const w = this.wires[+hit.dataset.wire];
+    this.pickWire(this.wires[+hit.dataset.wire]);
+  }
+  pickWire(w) {
     this.dropWires();
     if (this.ctx.pickWires) this.ctx.pickWires([w], this);
+    if (w.path) w.path.classList.add('picked');
     this.ctx.frame(this, boundsOf([w.a, w.b]));
     for (const v of new Set([w.a, w.b])) flash(v.el);
   }

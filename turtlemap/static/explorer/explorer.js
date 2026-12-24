@@ -148,13 +148,16 @@ export class Explorer {
     fill(box);
     ex.replaceChildren(...box.childNodes);
   }
+  unpickWires() { document.querySelectorAll('.wire.picked').forEach((path) => path.classList.remove('picked')); }
   clearSelection() {
+    this.unpickWires();
     this.trail.selected = null;
     setCommentPick(null);
     document.querySelectorAll('.node.selected').forEach((n) => n.classList.remove('selected'));
     this.selectionChanged();
   }
   selectNode(n, v, sym) {
+    this.unpickWires();
     document.querySelectorAll('.node.selected').forEach((q) => q.classList.remove('selected'));
     if (v) v.el.classList.add('selected');
     this.trail.selected = { n, sym };
@@ -207,7 +210,7 @@ export class Explorer {
       this.comments.decorate();
       return;
     }
-    const ctx = { ...this.blueprints.context('root'), activate: this.goTo, show: (id) => this.showOnMap(id), reveal: (sym, line) => this.revealLine(sym, line), focus: (sym, id) => this.focusNode(sym, id) };
+    const ctx = { ...this.blueprints.context('root'), activate: this.goTo, show: (id) => this.showOnMap(id), reveal: (sym, line) => this.revealLine(sym, line), focus: (sym, id) => this.focusNode(sym, id), pickWire: (sym, edge) => this.pickWire(sym, edge), callers: (ref) => this.blueprints.callSites.section(ref) };
     if (trail.selected && trail.selected.n) codePanel(ui.right, trail.selected.sym, trail.selected.n, ctx);
     else codePanel(ui.right, lookup(trail.current), null, ctx);
     this.comments.decorate();
@@ -246,20 +249,34 @@ export class Explorer {
     this.watchRelayout(c, keepView);
   }
   previewWires(wires, scene) {
-    this.preview(wires && ((ex) => wireDetails(ex, wires, (id) => this.focusNode(scene.fnSym, id))));
+    this.preview(wires && ((ex) => wireDetails(ex, wires, this.wireContext(scene))));
   }
   pickWires(wires, scene) {
     this.trail.selected = null;
+    this.unpickWires();
     document.querySelectorAll('.node.selected').forEach((n) => n.classList.remove('selected'));
     this.panel();
     const ex = this.ui.right.querySelector(':scope > .code-panel > .explain');
-    if (ex) { ex.replaceChildren(); wireDetails(ex, wires, (id) => this.focusNode(scene.fnSym, id)); }
+    if (ex) { ex.replaceChildren(); wireDetails(ex, wires, this.wireContext(scene)); }
+    showOnPhone(this.ui.right);
+  }
+  wireContext(scene) {
+    return { focus: (id) => this.focusNode(scene.fnSym, id), show: (id) => this.showOnMap(id) };
+  }
+  pickWire(sym, edge) {
+    const hit = nodeById(this.scene, sym, edge.from);
+    const wire = hit && hit.scene.wires.find((w) => isWireOf(w, edge));
+    if (wire) hit.scene.pickWire(wire); else this.focusNode(sym, edge.from);
   }
   watchRelayout(c, keepView) {
     this.relayouts = keepView === 'relayout' ? this.relayouts + 1 : 0;
     const sizes = this.scene.sizes || this.scene.nodes.map((n) => ({ el: n.el, w: n.w, h: n.h }));
     if (this.relayouts < 3) watchSizes(sizes, () => { if (this.trail.current === c) this.render('relayout'); });
   }
+}
+function isWireOf(wire, edge) {
+  if (wire.a.data.id !== edge.from || wire.b.data.id !== edge.to) return false;
+  return edge.tp === undefined ? wire.cls === 'exec' && wire.ak === edge.fp : wire.ak === `out:${edge.fp}` && wire.bk === `in:${edge.tp}`;
 }
 function activeIdOf(trail) {
   const c = trail.current;

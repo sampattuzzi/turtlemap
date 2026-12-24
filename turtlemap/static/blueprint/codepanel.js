@@ -1,9 +1,10 @@
 import { KIND } from './nodes.js';
 import { plain } from '../canvas/scene.js';
 import { DIFF, FUNCTIONS, fnKey, lookup, net, symbolId } from '../core/data.js';
+import { shortFile } from '../core/project.js';
 import { baseName, el, speak } from '../core/dom.js';
 import { codePainter } from '../core/highlight.js';
-import { DIFF_SIGN, DIFF_WORD, refOf } from '../map/boxes.js';
+import { DIFF_SIGN, DIFF_WORD, netLabel, refOf } from '../map/boxes.js';
 import { linkSections } from '../map/links.js';
 const DESCRIPTIONS = new Map([
   ['entry', (n, ins, outs) => `The function starts here. It takes ${outs.join(', ') || 'nothing'}.`],
@@ -54,46 +55,75 @@ function explainNode(ex, sym, node, ctx) {
   const acts = el('div', { class: 'actions' }, el('button', { class: 'btn small', onclick: () => speak(text) }, '🔊 Read aloud'));
   if (node.target && lookup(node.target) && node.kind !== 'entry') acts.append(el('button', { class: 'btn small', onclick: () => ctx.activate(node.target, null, null) }, node.target.path === sym.file ? 'Go into it' : `Go into it (${baseName(node.target.path)})`));
   ex.append(acts);
-  if (ctx.focus) pinSections(ex, sym, node, (id) => ctx.focus(sym, id));
+  if (node.kind === 'entry') callerSection(ex, sym, ctx);
+  else nodeLinks(ex, node, ctx);
+  if (ctx.focus) pinSections(ex, sym, node, ctx);
 }
-function pinSections(ex, sym, node, focus) {
+const LINK_TITLES = new Map([['make', 'Builds'], ['set', 'Sets'], ['var', 'Reads'], ['break', 'Reads from']]);
+function nodeLinks(ex, node, ctx) {
+  const ids = node.links || (node.target ? [symbolId(node.target)] : []);
+  const links = ids.map((id) => mapLink(id, ctx)).filter(Boolean);
+  if (!links.length) return;
+  ex.append(el('div', { class: 'kind' }, LINK_TITLES.get(node.kind) || 'Runs'), el('div', { class: 'node-links' }, links));
+}
+function mapLink(id, ctx, label = null) {
+  const found = id && net().nodes.get(id);
+  if (!found || !ctx.show) return null;
+  const home = found.path ? shortFile(found.path) : null;
+  return el('button', { class: 'link-end', 'data-map-link': id, title: `Show ${netLabel(id)} on the map`, onclick: () => ctx.show(id) }, label || netLabel(id), home && !label ? el('span', { class: 'link-home' }, ` ${home}`) : null);
+}
+function callerSection(ex, sym, ctx) {
+  if (!ctx.callers) return;
+  ex.append(el('div', { class: 'kind' }, 'Called from'), ctx.callers(refOf(sym)));
+}
+function typeLinks(type, ctx) {
+  if (!type) return [];
+  const [first, ...others] = [...new Set([type.ref || type.items, ...(type.also || [])].filter(Boolean).map(symbolId))];
+  const main = mapLink(first, ctx, type.label) || el('span', { class: 'pin-type' }, type.label);
+  main.style.color = `var(--t-${type.cat})`;
+  return [main, ...others.flatMap((id) => { const link = mapLink(id, ctx, netLabel(id)); return link ? [el('span', { class: 'udim' }, ' or '), link] : []; })];
+}
+function pinSections(ex, sym, node, ctx) {
   const data = FUNCTIONS.get(fnKey(refOf(sym)));
   if (!data) return;
   const graph = data.graph, byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const name = (id) => nodeName(byId.get(id), sym);
-  const jump = (id, text) => el('button', { class: 'link-end', 'data-node-link': id, title: `Show ${name(id)}`, onclick: () => focus(id) }, text);
+  const jump = (e, id, text) => el('button', { class: 'link-end', 'data-node-link': id, title: `Show the wire to ${name(id)}`, onclick: () => ctx.pickWire(sym, e) }, text);
   const edges = graph.edges || [], exec = graph.exec || [];
   const inputs = [
-    ...exec.filter((e) => e.to === node.id).map((e) => pinRow('runs after', null, [jump(e.from, name(e.from))])),
+    ...exec.filter((e) => e.to === node.id).map((e) => pinRow('runs after', null, [jump(e, e.from, name(e.from))])),
     ...(node.ins || []).map((p) => {
       const from = edges.filter((e) => e.to === node.id && e.tp === p.name);
-      const sources = from.length ? from.map((e) => jump(e.from, e.fp ? `${name(e.from)} › ${plain(e.fp)}` : name(e.from))) : [el('span', { class: 'udim' }, p.lit != null ? p.lit : 'not connected')];
-      return pinRow(plain(p.name) || 'value', p.type, sources);
+      const sources = from.length ? from.map((e) => jump(e, e.from, e.fp ? `${name(e.from)} › ${plain(e.fp)}` : name(e.from))) : [el('span', { class: 'udim' }, p.lit != null ? p.lit : 'not connected')];
+      return pinRow(plain(p.name) || 'value', p.type, sources, ctx);
     }),
   ];
   const outputs = [
     ...(node.outs || []).map((o) => {
       const to = edges.filter((e) => e.from === node.id && e.fp === o.name);
-      return pinRow(plain(o.name) || 'value', o.type, to.length ? to.map((e) => jump(e.to, e.tp ? `${name(e.to)} › ${plain(e.tp)}` : name(e.to))) : [el('span', { class: 'udim' }, 'not used')]);
+      return pinRow(plain(o.name) || 'value', o.type, to.length ? to.map((e) => jump(e, e.to, e.tp ? `${name(e.to)} › ${plain(e.tp)}` : name(e.to))) : [el('span', { class: 'udim' }, 'not used')], ctx, o.links);
     }),
-    ...exec.filter((e) => e.from === node.id).map((e) => pinRow(e.fp && e.fp !== 'then' ? `then (${e.fp})` : 'then', null, [jump(e.to, name(e.to))])),
+    ...exec.filter((e) => e.from === node.id).map((e) => pinRow(e.fp && e.fp !== 'then' ? `then (${e.fp})` : 'then', null, [jump(e, e.to, name(e.to))])),
   ];
   ex.append(el('div', { class: 'kind' }, 'Inputs', el('span', { class: 'link-count' }, ` ${inputs.length}`)), inputs.length ? el('div', { class: 'pin-list' }, inputs) : el('p', { class: 'udim' }, 'None.'));
   ex.append(el('div', { class: 'kind' }, 'Outputs', el('span', { class: 'link-count' }, ` ${outputs.length}`)), outputs.length ? el('div', { class: 'pin-list' }, outputs) : el('p', { class: 'udim' }, 'None.'));
 }
-function pinRow(label, type, ends) {
-  return el('div', { class: 'pin-row' }, el('span', { class: 'pin-name', style: type ? `color:var(--t-${type.cat})` : null, title: type ? type.label : 'execution order' }, label), el('span', { class: 'pin-ends' }, ends));
+function pinRow(label, type, ends, ctx, links = []) {
+  const property = links.map((id) => mapLink(id, ctx, label)).find(Boolean);
+  return el('div', { class: 'pin-row' },
+    el('span', { class: 'pin-name', style: type ? `color:var(--t-${type.cat})` : null, title: type ? type.label : 'execution order' }, property || label),
+    el('span', { class: 'pin-ends' }, ends, type ? el('span', { class: 'pin-kind' }, typeLinks(type, ctx)) : null));
 }
 function nodeName(n, sym) {
   if (!n) return '?';
   return plain(n.kind === 'entry' ? sym.name : n.title || n.kind);
 }
-export function wireDetails(ex, wires, focus) {
+export function wireDetails(ex, wires, ctx) {
   ex.append(el('div', { class: 'kind' }, wires.length > 1 ? `${wires.length} wires` : 'Wire'));
-  const end = (v, key) => el('button', { class: 'link-end', 'data-node-link': v.data.id, title: 'Show this node', onclick: () => focus(v.data.id) }, `${plain(v.data.kind === 'entry' ? 'start' : v.data.title || v.data.kind)}${key.replace(/^(out|in):/, '') && !['then', 'exec-in', 'start'].includes(key) ? ` › ${plain(key.replace(/^(out|in):/, ''))}` : ''}`);
+  const end = (v, key) => el('button', { class: 'link-end', 'data-node-link': v.data.id, title: 'Show this node', onclick: () => ctx.focus(v.data.id) }, `${plain(v.data.kind === 'entry' ? 'start' : v.data.title || v.data.kind)}${key.replace(/^(out|in):/, '') && !['then', 'exec-in', 'start'].includes(key) ? ` › ${plain(key.replace(/^(out|in):/, ''))}` : ''}`);
   for (const w of wires) {
     ex.append(el('div', { class: 'wire-ends' }, end(w.a, w.ak), el('span', { class: 'udim' }, ' → '), end(w.b, w.bk)));
-    ex.append(w.cls === 'exec' ? el('p', { class: 'udim' }, 'Runs next, in this order') : el('p', {}, el('code', { style: `color:var(--t-${w.type ? w.type.cat : 'any'})` }, `${w.cls === 'cell' ? 'the variable itself · ' : ''}${w.type ? w.type.label : 'Any'}`)));
+    ex.append(w.cls === 'exec' ? el('p', { class: 'udim' }, 'Runs next, in this order') : el('p', { class: 'wire-kind' }, w.cls === 'cell' ? 'the variable itself · ' : null, w.type ? typeLinks(w.type, ctx) : 'Any'));
   }
 }
 function explainSymbol(ex, sym, ctx) {

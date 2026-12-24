@@ -57,6 +57,40 @@ ALIASED: Files = {
 }
 
 EDITS: dict[str, tuple[Files, Files]] = {
+    "a new type for a field a class in another file inherits": (
+        {
+            "base.py": """
+                from parts import Lid
+
+
+                class Base:
+                    lid: Lid
+            """,
+            "parts.py": """
+                class Lid:
+                    size: int = 0
+
+
+                class Tray:
+                    size: int = 0
+            """,
+            "box.py": """
+                from base import Base
+
+
+                class Box(Base):
+                    def grow(self) -> int:
+                        return self.lid.size
+            """,
+        },
+        {"base.py": """
+                from parts import Tray
+
+
+                class Base:
+                    lid: Tray
+            """},
+    ),
     "a body edit": (
         SHOP,
         {"notes.py": 'def remember() -> str:\n    return "eggs"\n'},

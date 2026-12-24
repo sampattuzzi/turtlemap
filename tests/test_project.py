@@ -566,4 +566,5 @@ def test_lists_fields_assigned_by_unpacking(make_project: ProjectFactory) -> Non
             "cat": "object",
             "ref": {"path": "src/sim/steps.py", "sym": "Step"},
         },
+        "links": ["f:src/sim/steps.py:Simulator.step"],
     } in outputs

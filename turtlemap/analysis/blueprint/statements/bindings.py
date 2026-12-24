@@ -80,6 +80,7 @@ class Bindings:
                 "set", f"Set {self.context.text(target)}", line
             )
             node.form = chain(f".{target.attr} =")
+            node.links = self.context.facts.links(target)
             self.context.graph.connect(
                 node,
                 pin_name(target.value),
@@ -211,6 +212,7 @@ class Bindings:
             "set", f"Set {self.context.text(target)} {symbol}=", statement.line
         )
         node.form = _augmented_form(target, symbol, key is not None)
+        node.links = self.context.facts.links(target)
         self.context.graph.connect(node, pin_name(base), container)
         if key is not None:
             self.context.graph.connect(node, "key", key)

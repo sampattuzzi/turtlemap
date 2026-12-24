@@ -81,7 +81,9 @@ class Expressions:
         if literal is not None:
             return Value(self._facts.type_of(expression), literal=literal)
         if isinstance(expression, m.Name):
-            return self._scope.value_of(expression.id, expression.line)
+            return self._scope.value_of(
+                expression.id, expression.line, self._facts.type_of(expression)
+            )
         if isinstance(expression, m.Call):
             return self.calls.value(
                 expression, exec_candidate=exec_candidate, out_name=out_name

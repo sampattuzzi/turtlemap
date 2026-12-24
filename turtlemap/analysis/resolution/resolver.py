@@ -15,7 +15,7 @@ from turtlemap.analysis.workspace.parsed import ParsedFunction, ParsedModule, Sy
 _MOST_LOOP_PASSES = 3
 
 _Statement = TypeVar("_Statement", bound=m.Stmt)
-_Handler = Callable[[m.Stmt], None]
+_Handler = Callable[["_Resolver", m.Stmt], None]
 
 
 def resolve_function(
@@ -56,7 +56,6 @@ class _Resolver:
         self._continues: list[Environment] = []
         self._returned: list[Kinds] = []
         self._inner: list[tuple[Callable[[], object], Scope]] = []
-        self._handlers = self._statement_handlers()
 
     @property
     def scope(self) -> Scope:
@@ -86,38 +85,16 @@ class _Resolver:
         return self._closure(declaration, function.expression)
 
     def statement(self, statement: m.Stmt) -> None:
-        handler = self._handlers.get(type(statement))
+        handler = _HANDLERS.get(type(statement))
         try:
             if handler is not None:
-                handler(statement)
+                handler(self, statement)
             else:
                 self.expressions.visit(m.children(statement))
         except RecursionError:
             raise
         except Exception as error:
             self.facts.skipped.append((statement, error))
-
-    def _statement_handlers(self) -> dict[type[m.Stmt], _Handler]:
-        return dict(
-            [
-                _on(m.Assign, self._assign),
-                _on(m.AugAssign, self._augmented_assign),
-                _on(m.Return, self._return),
-                _on(m.Raise, self._raise),
-                _on(m.If, self._if),
-                _on(m.For, self._for),
-                _on(m.While, self._while),
-                _on(m.With, self._with),
-                _on(m.Try, self._try),
-                _on(m.Match, self._match),
-                _on(m.Delete, self._delete),
-                _on(m.Break, lambda s: self._leave(self._breaks)),
-                _on(m.Continue, lambda s: self._leave(self._continues)),
-                _on(m.FunctionDef, self._define_function),
-                _on(m.ClassDef, self._define_class),
-                _on(m.Import, lambda s: None),
-            ]
-        )
 
     def _block(self, statements: Sequence[m.Stmt]) -> None:
         for statement in statements:
@@ -459,10 +436,32 @@ def _gathering(label: str, category: str, each: Kinds) -> Kind:
 
 
 def _on(
-    kind: type[_Statement], handle: Callable[[_Statement], None]
+    kind: type[_Statement], handle: Callable[[_Resolver, _Statement], None]
 ) -> tuple[type[m.Stmt], _Handler]:
-    def run(statement: m.Stmt) -> None:
+    def run(resolver: _Resolver, statement: m.Stmt) -> None:
         assert isinstance(statement, kind)
-        handle(statement)
+        handle(resolver, statement)
 
     return kind, run
+
+
+_HANDLERS: dict[type[m.Stmt], _Handler] = dict(
+    [
+        _on(m.Assign, _Resolver._assign),
+        _on(m.AugAssign, _Resolver._augmented_assign),
+        _on(m.Return, _Resolver._return),
+        _on(m.Raise, _Resolver._raise),
+        _on(m.If, _Resolver._if),
+        _on(m.For, _Resolver._for),
+        _on(m.While, _Resolver._while),
+        _on(m.With, _Resolver._with),
+        _on(m.Try, _Resolver._try),
+        _on(m.Match, _Resolver._match),
+        _on(m.Delete, _Resolver._delete),
+        _on(m.Break, lambda own, s: own._leave(own._breaks)),
+        _on(m.Continue, lambda own, s: own._leave(own._continues)),
+        _on(m.FunctionDef, _Resolver._define_function),
+        _on(m.ClassDef, _Resolver._define_class),
+        _on(m.Import, lambda own, s: None),
+    ]
+)

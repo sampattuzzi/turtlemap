@@ -1,5 +1,5 @@
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint import syntax
@@ -84,6 +84,7 @@ class Calls:
             note=callee.note,
         )
         node.runs = callee.runs
+        node.links = self._facts.links(call)
         node.form = self._form(call, callee, awaited=awaited)
         if awaited:
             node.notes.append("awaits")
@@ -173,7 +174,8 @@ class Calls:
         ):
             reference = self._scope.known_reference(base.id, function.line)
             if reference is not None:
-                return reference
+                held = self._facts.type_of(base)
+                return reference if held == UNKNOWN else replace(reference, type=held)
         return self._evaluate(base)
 
     def _signature_of(self, value: Value) -> Signature | None:

@@ -2,9 +2,9 @@ from dataclasses import dataclass
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.fields import class_fields, module_constants, value_type
-from turtlemap.analysis.kinds import Kind, Kinds, joined, known
+from turtlemap.analysis.kinds import Kind, Kinds, known
 from turtlemap.analysis.type_parameters import TypeParameters
-from turtlemap.analysis.types import UNKNOWN, Field, PinType, TypeSystem
+from turtlemap.analysis.types import Field, PinType, TypeSystem
 from turtlemap.analysis.workspace.parsed import ParsedModule, SymbolRef
 from turtlemap.analysis.workspace.reads import Keys
 

@@ -23,6 +23,7 @@ class PinType:
     opt: bool = False
     ref: SymbolRef | None = None
     items: SymbolRef | None = None
+    also: tuple[SymbolRef, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"label": self.label, "cat": self.cat}
@@ -32,6 +33,8 @@ class PinType:
             out["ref"] = self.ref.to_json()
         if self.items is not None:
             out["items"] = self.items.to_json()
+        if self.also:
+            out["also"] = [ref.to_json() for ref in self.also]
         return out
 
 

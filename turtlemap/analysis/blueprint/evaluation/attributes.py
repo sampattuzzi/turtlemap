@@ -113,6 +113,7 @@ class AttributeReads:
                 "method", f"{base_name}.{attribute}", member.line, target=getter
             )
             node.form = Form("suffix", f".{attribute}")
+            node.links = self._facts.links(member)
         self._graph.connect(node, self._profile.instance_receiver, base)
         value = self._graph.output(node, attribute, self._facts.type_of(member))
         self._getters[key] = value
@@ -141,7 +142,12 @@ class AttributeReads:
             self._breaks[key] = node
         read = self._fields.get((key, attribute))
         if read is None:
-            read = self._graph.output(node, attribute, self._facts.type_of(member))
+            read = self._graph.output(
+                node,
+                attribute,
+                self._facts.type_of(member),
+                links=self._facts.links(member),
+            )
             self._fields[(key, attribute)] = read
         return read
 

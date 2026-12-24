@@ -1,22 +1,13 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.kinds import Kinds, joined, main_type
-from turtlemap.analysis.resolution.declarations import ConstantRef
 from turtlemap.analysis.resolution.names import GlobalNames
 from turtlemap.analysis.resolution.shapes import CallShape, shape_of
+from turtlemap.analysis.resolution.targets import Target, target_id
 from turtlemap.analysis.type_parameters import FoundParameter
 from turtlemap.analysis.types import PinType
 from turtlemap.analysis.workspace.parsed import Resolved, SymbolRef
-
-
-@dataclass(frozen=True)
-class FieldRef:
-    owner: SymbolRef
-    name: str
-
-
-Target = Resolved | FieldRef | ConstantRef | FoundParameter
 
 
 @dataclass(frozen=True)
@@ -34,13 +25,28 @@ class Facts:
     _kinds: dict[m.Node, Kinds] = field(default_factory=dict)
     _callees: dict[m.Call, Resolved] = field(default_factory=dict)
     _getters: dict[m.Member, SymbolRef] = field(default_factory=dict)
+    _referred_by: dict[m.Node, list[Reference]] = field(default_factory=dict)
     _referred: set[tuple[m.Node, str, object]] = field(default_factory=set)
 
     def kinds_of(self, node: m.Node) -> Kinds:
         return self._kinds.get(node, ())
 
     def type_of(self, node: m.Node) -> PinType:
-        return main_type(self.kinds_of(node))
+        kinds = self.kinds_of(node)
+        main = main_type(kinds)
+        also = [
+            kind.type.ref for kind in kinds if kind.type.ref not in (None, main.ref)
+        ]
+        refs = tuple(dict.fromkeys(ref for ref in also if ref is not None))
+        return replace(main, also=refs) if refs else main
+
+    def links(self, node: m.Node) -> tuple[str, ...]:
+        workspace = self.names.declarations.workspace
+        ids = [
+            target_id(workspace, reference.target)
+            for reference in self._referred_by.get(node, ())
+        ]
+        return tuple(dict.fromkeys(link for link in ids if link is not None))
 
     def shape_of(self, ref: SymbolRef, *, bound: bool = False) -> CallShape:
         return shape_of(self.names.declarations, ref, bound=bound)
@@ -67,4 +73,6 @@ class Facts:
         key = target.id if isinstance(target, FoundParameter) else target
         if (node, kind, key) not in self._referred:
             self._referred.add((node, kind, key))
-            self.references.append(Reference(kind, target, node))
+            reference = Reference(kind, target, node)
+            self.references.append(reference)
+            self._referred_by.setdefault(node, []).append(reference)

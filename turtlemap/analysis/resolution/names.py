@@ -1,7 +1,8 @@
 from dataclasses import dataclass, replace
 
 from turtlemap.analysis.kinds import Kind, Kinds, known
-from turtlemap.analysis.resolution.declarations import Declarations
+from turtlemap.analysis.resolution.declarations import ConstantRef, Declarations
+from turtlemap.analysis.resolution.targets import target_id
 from turtlemap.analysis.types import PinType
 from turtlemap.analysis.workspace.parsed import (
     ExternalRef,
@@ -20,6 +21,7 @@ class GlobalName:
     kinds: Kinds
     is_builtin: bool = False
     is_class: bool = False
+    constant: ConstantRef | None = None
 
     @property
     def is_whole(self) -> bool:
@@ -39,8 +41,13 @@ class GlobalNames:
     def find(self, dotted: str) -> GlobalName:
         found = self._found.get(dotted)
         if found is None:
-            found = self._found[dotted] = self._find(dotted)
+            constant = self.declarations.constant(self.module, dotted)
+            found = replace(self._find(dotted), constant=constant)
+            self._found[dotted] = found
         return found
+
+    def link(self, name: GlobalName) -> str | None:
+        return target_id(self.declarations.workspace, name.constant or name.resolved)
 
     def starts_at_variable(self, dotted: str) -> bool:
         head = dotted.split(".")[0]

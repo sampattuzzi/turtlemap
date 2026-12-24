@@ -69,15 +69,15 @@ class Scope:
     def define_function(self, name: str) -> None:
         self.local_functions.add(name)
 
-    def value_of(self, name: str, line: int) -> Value:
+    def value_of(self, name: str, line: int, kind: PinType = UNKNOWN) -> Value:
         declared = self.declared(name)
         if declared is not None:
-            return self.read(declared, name, line)
+            return self.read(declared, name, line, kind)
         if name in self.env:
             return self.env[name]
         reference = self.reference(name, line)
         if reference is not None:
-            return self.read(reference, name, line)
+            return self.read(reference, name, line, kind)
         if name in self.local_functions:
             return Value(CALLABLE, literal=name)
         if self._owns(name):
@@ -91,7 +91,7 @@ class Scope:
             )
         if self.parent is not None:
             with self._graph.inside(self.parent.frame):
-                return self.parent.value_of(name, line)
+                return self.parent.value_of(name, line, kind)
         return self.global_value(name, line)
 
     def is_local(self, name: str) -> bool:
@@ -137,7 +137,7 @@ class Scope:
         return self._cached_variable(
             f"cell:{name}",
             line,
-            lambda: self._graph.add("var", name, line),
+            lambda: self._global_node(self._names.find(name), line),
             main_type(self._names.find(name).kinds),
             cell=True,
         )
@@ -158,7 +158,9 @@ class Scope:
                 pin.type = pin_type
         self._declared[name] = (replace(reference, type=pin_type), frame)
 
-    def read(self, reference: Value, name: str, line: int) -> Value:
+    def read(
+        self, reference: Value, name: str, line: int, kind: PinType = UNKNOWN
+    ) -> Value:
         key = (name, self._graph.frame, self._graph.moment)
         cached = self._reads.get(key)
         if cached is not None:
@@ -166,7 +168,8 @@ class Scope:
         node = self._graph.add("get", "Get", line)
         node.form = Form("value")
         self._graph.connect(node, name, reference)
-        value = self._graph.output(node, name, reference.type)
+        pin_type = reference.type if kind == UNKNOWN else kind
+        value = self._graph.output(node, name, pin_type)
         self._reads[key] = value
         return value
 
@@ -198,7 +201,7 @@ class Scope:
         if name.resolved is not None:
             return Value(pin_type, literal=dotted)
         return self._cached_variable(
-            dotted, line, lambda: self._graph.add("var", dotted, line), pin_type
+            dotted, line, lambda: self._global_node(name, line), pin_type
         )
 
     def select(
@@ -227,9 +230,17 @@ class Scope:
         return self._cached_variable(
             name.dotted,
             line,
-            lambda: self._graph.add("var", name.dotted, line, target=ref),
+            lambda: self._global_node(name, line, target=ref),
             pin_type,
         )
+
+    def _global_node(
+        self, name: GlobalName, line: int, target: SymbolRef | None = None
+    ) -> GraphNode:
+        node = self._graph.add("var", name.dotted, line, target=target)
+        link = self._names.link(name)
+        node.links = (link,) if link is not None else ()
+        return node
 
     def _cached_variable(
         self,

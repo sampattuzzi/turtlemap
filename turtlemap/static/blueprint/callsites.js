@@ -31,15 +31,23 @@ export class CallSites {
     }
     this.list(button, callers, end);
   }
-  open(caller, site, end) {
+  section(ref) {
+    const callers = callersOf(ref);
+    if (!callers.length) return noCallers();
+    const rows = el('div', { class: 'call-list' });
+    this.addRows(rows, rows, callers, { side: 'in', pin: null }, ref);
+    return rows;
+  }
+  open(caller, site, end, ref = this.explorer.trail.current) {
     closePopovers();
     const { explorer } = this;
     const unfolded = unfoldKey('root', site);
     const from = explorer.trail.current;
+    const isShown = ref.path === from.path && ref.sym === from.sym;
     const outwards = (key) => unfolded + key.slice('root'.length);
-    const standIns = new Map([...(from.standIns || [])].map(([key, ref]) => [outwards(key), ref]));
-    if (caller.through) standIns.set(unfolded, { path: from.path, sym: from.sym });
-    explorer.open({ view: 'fn', path: caller.ref.path, sym: caller.ref.sym, open: new Set([unfolded, ...[...from.open].map(outwards)]), standIns, arrived: { id: site.id, end } });
+    const standIns = new Map([...((isShown && from.standIns) || [])].map(([key, standIn]) => [outwards(key), standIn]));
+    if (caller.through) standIns.set(unfolded, { path: ref.path, sym: ref.sym });
+    explorer.open({ view: 'fn', path: caller.ref.path, sym: caller.ref.sym, open: new Set([unfolded, ...(isShown ? [...from.open].map(outwards) : [])]), standIns, arrived: { id: site.id, end } });
     this.arrive(nodeById(explorer.scene, lookup(caller.ref), site.id), end);
   }
   arrive(hit, end) {
@@ -65,24 +73,27 @@ export class CallSites {
       el('div', { class: 'popover-title' }, callers.length ? 'Called from' : 'No caller found'), callers.length ? rows : noCallers());
     document.body.append(popover);
     popover.style.top = `${Math.max(12, Math.min(at.bottom + 6, window.innerHeight - popover.offsetHeight - 12))}px`;
+    this.addRows(popover, rows, callers, end);
+  }
+  addRows(holder, rows, callers, end, ref) {
     const waiting = callers.map((caller) => {
-      const row = el('div', {}, this.callerRow(caller, null, end));
+      const row = el('div', {}, this.callerRow(caller, null, end, ref));
       rows.append(row);
       return { caller, row };
     });
-    this.fillIn(popover, waiting, end);
+    requestAnimationFrame(() => this.fillIn(holder, waiting, end, ref));
   }
-  async fillIn(popover, waiting, end) {
+  async fillIn(holder, waiting, end, ref) {
     for (const { caller, row } of waiting) {
-      if (!popover.isConnected) return;
+      if (!holder.isConnected) return;
       const { sites, onlyBase } = await callSites(caller).catch(() => NO_SITES);
       if (onlyBase) row.remove();
-      else if (sites.length) row.replaceChildren(...sites.map((site) => this.callerRow(caller, site, end)));
+      else if (sites.length) row.replaceChildren(...sites.map((site) => this.callerRow(caller, site, end, ref)));
     }
   }
-  callerRow(caller, site, end) {
+  callerRow(caller, site, end, ref) {
     const line = site ? site.line : caller.sym ? caller.sym.line : null;
-    const follow = () => { if (site) this.open(caller, site, end); else { closePopovers(); this.explorer.go(caller.sym ? caller.ref : { id: caller.id }); } };
+    const follow = () => { if (site) this.open(caller, site, end, ref); else { closePopovers(); this.explorer.go(caller.sym ? caller.ref : { id: caller.id }); } };
     return el('button', { class: 'call-row', 'data-caller': caller.id, title: caller.ref.path, onclick: follow },
       el('span', { class: 'call-name' }, plain(caller.ref.sym)), el('span', { class: 'call-place' }, `${shortFile(caller.ref.path)}${line ? `:${line}` : ''}`),
       caller.through ? el('span', { class: 'call-through', title: 'This call may run a different class that overrides the same method' }, `through ${plain(caller.through.sym)}`) : null);
