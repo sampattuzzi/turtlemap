@@ -35,6 +35,12 @@ class ExternalRef:
     name: str | None
 
 
+@dataclass(frozen=True)
+class ConstantRef:
+    path: str
+    name: str
+
+
 Resolved = SymbolRef | ModuleRef | ExternalRef
 
 
@@ -71,6 +77,16 @@ class ParsedModule:
     @cached_property
     def variables(self) -> dict[str, Variable]:
         return module_variables(self.body, self.top_level)
+
+    @cached_property
+    def constants(self) -> dict[str, m.Assign]:
+        found: dict[str, m.Assign] = {}
+        for statement in self.body:
+            if isinstance(statement, m.Assign) and self.language.is_constant(statement):
+                target = statement.targets[0]
+                assert isinstance(target, m.Name)
+                found[target.id] = statement
+        return found
 
     @cached_property
     def reassigned_variables(self) -> frozenset[str]:

@@ -16,7 +16,7 @@ from turtlemap.analysis.resolution.declarations import Declarations
 from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis.resolution.targets import FieldRef
 from turtlemap.analysis.resolution.scope import Scope
-from turtlemap.analysis.types import PinType, literal_type
+from turtlemap.analysis.types import PinType, literal_type, names_in
 from turtlemap.analysis.workspace.parsed import ParsedModule, Resolved, SymbolRef
 from turtlemap.languages.language import ComprehensionShape
 
@@ -124,9 +124,9 @@ class Expressions:
         if parameter is not None:
             self._facts.refer(node, "uses", parameter)
             return
-        constant = self._declarations.constant(
+        constant = self._declarations.workspace.constant(
             self._module, node.dotted
-        ) or self._declarations.constant(self._module, head)
+        ) or self._declarations.workspace.constant(self._module, head)
         if constant is not None:
             self._facts.refer(node, "reads", constant)
             return
@@ -368,7 +368,9 @@ def gathered(shape: ComprehensionShape, elements: list[PinType]) -> PinType:
         return PinType(shape.label, shape.cat)
     labels = ", ".join(pin.label for pin in elements)
     items = elements[0].ref if len(elements) == 1 else None
-    return PinType(f"{shape.label}[{labels}]", shape.cat, items=items)
+    return PinType(
+        f"{shape.label}[{labels}]", shape.cat, items=items, names=names_in(elements)
+    )
 
 
 def _listed(entry: tuple[str, str] | None) -> Kinds:

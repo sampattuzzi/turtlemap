@@ -667,10 +667,12 @@ body:has(.update-note) .live-note { bottom: 72px; }
 .explain .link-node, .explain .link-atoms .link-end, .explain .pin-list .link-end, .explain .wire-ends .link-end, .explain .wire-kind .link-end, .explain .node-links .link-end { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .explain .link-node:hover, .explain .link-end:hover { text-decoration: underline; }
 .explain .link-atoms { display: grid; grid-template-columns: minmax(0, auto) auto minmax(0, auto) auto; justify-content: start; gap: 3px 8px; font-family: var(--font-pin); font-size: 0.88em; align-items: baseline; }
-.explain .pin-list { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 3px 10px; font-family: var(--font-pin); font-size: 0.88em; align-items: baseline; }
+.explain .pin-list { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: 3px 10px; font-family: var(--font-pin); font-size: 0.88em; align-items: baseline; }
 .explain .pin-row { display: contents; }
 .explain .pin-name .link-end { color: inherit; }
-.explain .pin-kind { font-size: 0.92em; }
+.explain .pin-name { overflow-wrap: anywhere; }
+.explain .pin-kind { grid-column: 1 / -1; padding-left: 1.2em; font-size: 0.92em; overflow-wrap: anywhere; }
+.explain .pin-type .link-end { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
 .explain .wire-kind { font-family: var(--font-pin); font-size: 0.92em; }
 .explain .node-links { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-family: var(--font-pin); font-size: 0.88em; }
 .explain .link-home { color: var(--fg-dim); }

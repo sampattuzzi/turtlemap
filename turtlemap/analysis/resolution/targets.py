@@ -1,8 +1,12 @@
 from dataclasses import dataclass
 
-from turtlemap.analysis.resolution.declarations import ConstantRef
 from turtlemap.analysis.type_parameters import FoundParameter
-from turtlemap.analysis.workspace.parsed import ExternalRef, Resolved, SymbolRef
+from turtlemap.analysis.workspace.parsed import (
+    ConstantRef,
+    ExternalRef,
+    Resolved,
+    SymbolRef,
+)
 from turtlemap.analysis.workspace.workspace import Workspace
 
 

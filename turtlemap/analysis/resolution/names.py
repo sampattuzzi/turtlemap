@@ -2,9 +2,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from turtlemap.analysis.kinds import Kind, Kinds, known
-from turtlemap.analysis.resolution.declarations import ConstantRef, Declarations
+from turtlemap.analysis.resolution.declarations import Declarations
 from turtlemap.analysis.types import PinType
 from turtlemap.analysis.workspace.parsed import (
+    ConstantRef,
     ExternalRef,
     ParsedModule,
     Resolved,
@@ -42,7 +43,7 @@ class GlobalNames:
     def find(self, dotted: str) -> GlobalName:
         found = self._found.get(dotted)
         if found is None:
-            constant = self.declarations.constant(self.module, dotted)
+            constant = self.declarations.workspace.constant(self.module, dotted)
             found = replace(self._find(dotted), constant=constant)
             self._found[dotted] = found
         return found

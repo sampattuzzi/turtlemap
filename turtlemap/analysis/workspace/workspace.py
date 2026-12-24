@@ -6,6 +6,7 @@ from turtlemap.analysis import model as m
 from turtlemap.analysis.workspace.files import source_files_under
 from turtlemap.analysis.workspace.index import ModuleIndex
 from turtlemap.analysis.workspace.parsed import (
+    ConstantRef,
     ExternalRef,
     ModuleRef,
     ParsedClass,
@@ -34,6 +35,7 @@ class Workspace:
         self._bases: dict[
             SymbolRef, tuple[tuple[tuple[str, Resolved | None], ...], Keys]
         ] = {}
+        self._constants: dict[tuple[str, str], tuple[ConstantRef | None, Keys]] = {}
         self._lock = threading.RLock()
         self.index = ModuleIndex(self.root, files, self.reads)
 
@@ -46,6 +48,7 @@ class Workspace:
             self._validated.clear()
             self._resolutions.clear()
             self._bases.clear()
+            self._constants.clear()
         previous = self.index.files
         self.index = ModuleIndex(self.root, source_files_under(self.root), self.reads)
         if previous != self.index.files:
@@ -107,6 +110,7 @@ class Workspace:
             if replaced:
                 self._resolutions.clear()
                 self._bases.clear()
+                self._constants.clear()
         return result
 
     def module(self, path: str) -> ParsedModule | None:
@@ -177,6 +181,13 @@ class Workspace:
         return ExternalRef(
             parts[0] if len(parts) == 1 else ".".join(parts[:-1]),
             parts[-1] if len(parts) > 1 else None,
+        )
+
+    def constant(self, module: ParsedModule, dotted: str) -> ConstantRef | None:
+        return self.reads.remembered(
+            self._constants,
+            (module.path, dotted),
+            lambda: self._find_constant(module, dotted),
         )
 
     def parsed_class(self, ref: SymbolRef) -> ParsedClass | None:
@@ -287,6 +298,27 @@ class Workspace:
                 language = language_for(path)
                 if language is not None and language.reads_other_files:
                     del self._parsed[path]
+
+    def _find_constant(self, module: ParsedModule, dotted: str) -> ConstantRef | None:
+        head, _, rest = dotted.partition(".")
+        if not rest and head in module.constants:
+            return ConstantRef(module.path, head)
+        binding = module.imports.get(head)
+        if binding is None:
+            if rest:
+                return None
+            for neighbour in self.script_neighbours(module):
+                if head in neighbour.constants:
+                    return ConstantRef(neighbour.path, head)
+            return None
+        module_name, _, name = (
+            binding.absolute + ("." + rest if rest else "")
+        ).rpartition(".")
+        path = self.index.find_module(module_name, near=module.path)
+        target = self.module(path) if path else None
+        if target is None or name not in target.constants:
+            return None
+        return ConstantRef(target.path, name)
 
     def _lookup(self, path: str, parts: Sequence[str], depth: int) -> Resolved | None:
         module = self.module(path)

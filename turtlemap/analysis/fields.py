@@ -21,16 +21,6 @@ def class_fields(types: TypeSystem, ref: SymbolRef) -> list[Field]:
     )
 
 
-def module_constants(module: ParsedModule) -> list[tuple[str, m.Assign]]:
-    found: list[tuple[str, m.Assign]] = []
-    for statement in module.body:
-        if isinstance(statement, m.Assign) and module.language.is_constant(statement):
-            target = statement.targets[0]
-            assert isinstance(target, m.Name)
-            found.append((target.id, statement))
-    return found
-
-
 def value_type(resolver: TypeResolver, value: m.Expr | None) -> PinType:
     profile = resolver.module.language.profile
     if value is None:

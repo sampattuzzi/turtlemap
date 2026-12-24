@@ -9,7 +9,7 @@ from turtlemap.analysis.resolution.expressions import Expressions
 from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis.resolution.names import CALLABLE, GlobalNames
 from turtlemap.analysis.resolution.scope import Environment, Scope, merged
-from turtlemap.analysis.types import PinType, native
+from turtlemap.analysis.types import PinType, names_in, native
 from turtlemap.analysis.workspace.parsed import ParsedFunction, ParsedModule, SymbolRef
 
 _MOST_LOOP_PASSES = 3
@@ -432,7 +432,11 @@ def _declared_elsewhere(body: Sequence[m.Stmt]) -> frozenset[str]:
 
 def _gathering(label: str, category: str, each: Kinds) -> Kind:
     pin = main_type(each)
-    return Kind(PinType(label.format(pin.label), category, items=pin.ref))
+    return Kind(
+        PinType(
+            label.format(pin.label), category, items=pin.ref, names=names_in((pin,))
+        )
+    )
 
 
 def _on(

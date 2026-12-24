@@ -77,12 +77,21 @@ function callerSection(ex, sym, ctx) {
   ex.append(el('div', { class: 'kind' }, 'Called from'), ctx.callers(refOf(sym)));
 }
 function typeLinks(type, ctx) {
-  if (!type) return [];
-  const [first, ...others] = [...new Set([type.ref || type.items, ...(type.also || [])].filter(Boolean).map(symbolId))];
-  const main = mapLink(first, ctx, type.label) || el('span', { class: 'pin-type' }, type.label);
-  main.style.color = `var(--t-${type.cat})`;
-  return [main, ...others.flatMap((id) => { const link = mapLink(id, ctx, netLabel(id)); return link ? [el('span', { class: 'udim' }, ' or '), link] : []; })];
+  const main = [type.ref, type.items].filter(Boolean);
+  const ids = new Map([...main.map((ref) => [baseSymbol(ref), ref]), ...Object.entries(type.names || {})].map(([name, ref]) => [name, namedId(ref)]));
+  const linked = new Set();
+  const words = type.label.split(/([A-Za-z_$][\w$]*)/).flatMap((word, i) => {
+    if (i % 2 === 0) return word.split(/(?<=[[(,|])/).flatMap((mark) => [mark, el('wbr')]);
+    const link = ids.has(word) && mapLink(ids.get(word), ctx, word);
+    if (link) linked.add(ids.get(word));
+    return [link || word];
+  });
+  const whole = !linked.size && main.length ? mapLink(namedId(main[0]), ctx, type.label) : null;
+  const others = [...new Set((type.also || []).map(namedId))].filter((id) => !linked.has(id)).map((id) => mapLink(id, ctx, netLabel(id))).filter(Boolean);
+  return [el('span', { class: 'pin-type', style: `color:var(--t-${type.cat})` }, whole || words), ...others.flatMap((link) => [el('span', { class: 'udim' }, ' or '), link])];
 }
+function baseSymbol(ref) { return ref.sym.split('.').pop(); }
+function namedId(ref) { return symbolId(ref) || `c:${ref.path}:${ref.sym}`; }
 function pinSections(ex, sym, node, ctx) {
   const data = FUNCTIONS.get(fnKey(refOf(sym)));
   if (!data) return;
@@ -112,7 +121,8 @@ function pinRow(label, type, ends, ctx, links = []) {
   const property = links.map((id) => mapLink(id, ctx, label)).find(Boolean);
   return el('div', { class: 'pin-row' },
     el('span', { class: 'pin-name', style: type ? `color:var(--t-${type.cat})` : null, title: type ? type.label : 'execution order' }, property || label),
-    el('span', { class: 'pin-ends' }, ends, type ? el('span', { class: 'pin-kind' }, typeLinks(type, ctx)) : null));
+    el('span', { class: 'pin-ends' }, ends),
+    type ? el('span', { class: 'pin-kind' }, typeLinks(type, ctx)) : null);
 }
 function nodeName(n, sym) {
   if (!n) return '?';

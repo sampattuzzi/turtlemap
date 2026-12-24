@@ -3,7 +3,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from turtlemap.analysis import model as m
-from turtlemap.analysis.fields import module_constants
 from turtlemap.analysis.kinds import Kinds, main_type
 from turtlemap.analysis.resolution.declarations import Declarations
 from turtlemap.analysis.resolution.facts import Facts
@@ -47,7 +46,7 @@ class DependencyCollector:
             facts = resolve_function(self.declarations, module, function)
             self._collect_signature(module, function, facts, source)
             self._link_references(source, facts)
-        for name, statement in module_constants(module):
+        for name, statement in module.constants.items():
             self._collect_constant(module, name, statement)
 
     def collect_alone(

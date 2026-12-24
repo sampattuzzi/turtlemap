@@ -93,6 +93,17 @@ SHOP = {
         def charge(offer: Offer, amount: int) -> int:
             return offer.apply(amount)
     """,
+    "shop/shelves.py": """
+        from typing import NewType
+
+        from shop.pricing import Price
+
+        ShelfId = NewType("ShelfId", str)
+
+
+        def dearest(priced_items_by_shelf: dict[ShelfId, list[Price]]) -> int:
+            return len(priced_items_by_shelf)
+    """,
     "notes/text.py": """
         def shout(words: str) -> str:
             return words.upper()
@@ -115,6 +126,7 @@ PRICING = "mod:shop/pricing.py"
 ORDERS = "mod:shop/orders.py"
 REPORT = "mod:shop/report.py"
 DESK = "mod:shop/desk.py"
+SHELVES = "mod:shop/shelves.py"
 OFFERS = "mod:shop/offers.py"
 DISCOUNT = "cls:shop/offers.py:Discount"
 DOUBLE_DISCOUNT = "cls:shop/offers.py:DoubleDiscount"
@@ -416,6 +428,28 @@ def test_clicking_the_type_of_a_wire_shows_the_class_on_the_map(page: Page) -> N
 
     expect(map_box(page, PRICE)).to_be_visible()
     expect(page.locator(".explain h2")).to_contain_text("Price")
+
+
+def test_every_name_inside_a_type_is_its_own_link(page: Page) -> None:
+    make_blueprint(page, SHELVES, "fn:shop/shelves.py:dearest")
+    blueprint_node(page, "dearest").click()
+    shown = page.locator(".explain .pin-kind").first
+
+    expect(shown).to_have_text("dict[ShelfId, list[Price]]")
+    expect(shown.locator(".link-end")).to_have_text(["ShelfId", "Price"])
+    shown.locator(".link-end").first.click()
+    expect(page.locator(".tree-row.active")).to_have_attribute(
+        "data-id", "c:shop/shelves.py:ShelfId"
+    )
+
+
+def test_a_long_type_is_not_squeezed_beside_a_long_name(page: Page) -> None:
+    make_blueprint(page, SHELVES, "fn:shop/shelves.py:dearest")
+    blueprint_node(page, "dearest").click()
+    box = page.locator(".explain .pin-kind").first.bounding_box()
+
+    assert box is not None
+    assert box["width"] > 200 and box["height"] < 40
 
 
 def test_a_call_node_links_to_the_function_it_runs(page: Page) -> None:

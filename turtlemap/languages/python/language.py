@@ -84,6 +84,8 @@ class Python(Language):
             return False
         if statement.annotation is not None:
             return statement.value is not None
+        if _makes_new_type(statement.value):
+            return True
         bare = target.id.lstrip("_")
         return bool(bare) and bare.isupper() and self.type_parameter(statement) is None
 
@@ -115,3 +117,10 @@ class _Renamer(ast.NodeTransformer):
     def visit(self, node: ast.AST) -> Any:
         name = self.names.get(id(node))
         return ast.Name(name) if name is not None else super().visit(node)
+
+
+def _makes_new_type(value: m.Expr | None) -> bool:
+    if not isinstance(value, m.Call):
+        return False
+    made_by = m.dotted_name(value.func)
+    return made_by is not None and made_by.rsplit(".", 1)[-1] == "NewType"

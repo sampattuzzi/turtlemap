@@ -1,5 +1,5 @@
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -24,6 +24,7 @@ class PinType:
     ref: SymbolRef | None = None
     items: SymbolRef | None = None
     also: tuple[SymbolRef, ...] = ()
+    names: tuple[tuple[str, SymbolRef], ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {"label": self.label, "cat": self.cat}
@@ -35,6 +36,12 @@ class PinType:
             out["items"] = self.items.to_json()
         if self.also:
             out["also"] = [ref.to_json() for ref in self.also]
+        held = _own_names(self)
+        names = {
+            name: ref.to_json() for name, ref in self.names if (name, ref) not in held
+        }
+        if names:
+            out["names"] = names
         return out
 
 
@@ -70,6 +77,12 @@ def literal_type(value: object) -> PinType:
     if value is None:
         return PinType("None", "none")
     return UNKNOWN
+
+
+def names_in(pins: Iterable[PinType]) -> tuple[tuple[str, SymbolRef], ...]:
+    return tuple(
+        dict.fromkeys(name for pin in pins for name in (*_own_names(pin), *pin.names))
+    )
 
 
 def clean_label(text: str) -> str:
@@ -188,9 +201,11 @@ class TypeResolver:
 
     def annotation(self, node: m.TypeExpr | None) -> PinType:
         try:
-            return self._annotation(node)
+            pin = self._annotation(node)
+            names = tuple(dict.fromkeys(self._names(node))) if node else ()
         except RecursionError:
             return UNKNOWN
+        return replace(pin, names=names) if names else pin
 
     def named(self, dotted: str) -> PinType:
         last = dotted.rsplit(".", 1)[-1]
@@ -217,6 +232,27 @@ class TypeResolver:
 
     def label(self, node: m.TypeExpr) -> str:
         return clean_label(self.module.language.text(node))
+
+    def _names(self, node: m.TypeExpr) -> Iterator[tuple[str, SymbolRef]]:
+        if isinstance(node, m.TypeLiteral):
+            if node.parsed is not None:
+                yield from self._names(node.parsed)
+        elif isinstance(node, m.TypeUnion):
+            for member in node.members:
+                yield from self._names(member)
+        elif isinstance(node, m.TypeName):
+            last = node.dotted.rsplit(".", 1)[-1]
+            if last in self.names.literal:
+                return
+            workspace = self.system.workspace
+            resolved = workspace.resolve(self.module, node.dotted)
+            constant = workspace.constant(self.module, node.dotted)
+            if isinstance(resolved, SymbolRef):
+                yield last, resolved
+            elif constant is not None:
+                yield last, SymbolRef(constant.path, constant.name)
+            for argument in node.args:
+                yield from self._names(argument)
 
     def _annotation(self, node: m.TypeExpr | None) -> PinType:
         if node is None:
@@ -302,6 +338,14 @@ class TypeResolver:
             categories.pop() if len(categories) == 1 else "any",
             opt=has_none,
         )
+
+
+def _own_names(pin: PinType) -> list[tuple[str, SymbolRef]]:
+    return [
+        (ref.sym.rsplit(".", 1)[-1], ref)
+        for ref in (pin.ref, pin.items)
+        if ref is not None
+    ]
 
 
 def _base_name(label: str) -> str:

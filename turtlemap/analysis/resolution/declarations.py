@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from turtlemap.analysis import model as m
-from turtlemap.analysis.fields import class_fields, module_constants, value_type
+from turtlemap.analysis.fields import class_fields, value_type
 from turtlemap.analysis.kinds import Kind, Kinds, known
 from turtlemap.analysis.type_parameters import TypeParameters
 from turtlemap.analysis.types import Field, PinType, TypeSystem
@@ -17,12 +17,6 @@ class OwnedField:
     kinds: Kinds
 
 
-@dataclass(frozen=True)
-class ConstantRef:
-    path: str
-    name: str
-
-
 class Declarations:
     def __init__(self, types: TypeSystem) -> None:
         self.types = types
@@ -33,8 +27,6 @@ class Declarations:
         self._returned: dict[SymbolRef, tuple[Kinds, Keys]] = {}
         self._methods: dict[tuple[SymbolRef, str], tuple[SymbolRef | None, Keys]] = {}
         self._properties: dict[SymbolRef, tuple[bool, Keys]] = {}
-        self._constant_names: dict[str, frozenset[str]] = {}
-        self._constants: dict[tuple[str, str], tuple[ConstantRef | None, Keys]] = {}
 
     def annotated(self, annotation: m.TypeExpr | None, module: ParsedModule) -> Kinds:
         if annotation is None:
@@ -96,13 +88,6 @@ class Declarations:
             return self.annotated(annotation, module)
         return known(value_type(self.types.resolver(module), value))
 
-    def constant(self, module: ParsedModule, dotted: str) -> ConstantRef | None:
-        return self._reads.remembered(
-            self._constants,
-            (module.path, dotted),
-            lambda: self._find_constant(module, dotted),
-        )
-
     def _fields_of(self, ref: SymbolRef) -> dict[str, OwnedField]:
         return self._reads.remembered(
             self._fields, ref, lambda: self._merged_fields(ref)
@@ -126,31 +111,3 @@ class Declarations:
         if function is None or module is None:
             return ()
         return self.annotated(function.node.returns, module)
-
-    def _find_constant(self, module: ParsedModule, dotted: str) -> ConstantRef | None:
-        head, _, rest = dotted.partition(".")
-        if not rest and head in self._constants_in(module):
-            return ConstantRef(module.path, head)
-        binding = module.imports.get(head)
-        if binding is None:
-            if rest:
-                return None
-            for neighbour in self.workspace.script_neighbours(module):
-                if head in self._constants_in(neighbour):
-                    return ConstantRef(neighbour.path, head)
-            return None
-        module_name, _, name = (
-            binding.absolute + ("." + rest if rest else "")
-        ).rpartition(".")
-        path = self.workspace.index.find_module(module_name, near=module.path)
-        target = self.workspace.module(path) if path else None
-        if target is None or name not in self._constants_in(target):
-            return None
-        return ConstantRef(target.path, name)
-
-    def _constants_in(self, module: ParsedModule) -> frozenset[str]:
-        if module.path not in self._constant_names:
-            self._constant_names[module.path] = frozenset(
-                name for name, _ in module_constants(module)
-            )
-        return self._constant_names[module.path]

@@ -3,7 +3,6 @@ from typing import Any
 from turtlemap.analysis import model as m
 from turtlemap.analysis.fields import (
     class_fields,
-    module_constants,
     value_text,
     value_type,
 )
@@ -250,7 +249,7 @@ def _annotations(node: m.FunctionDecl) -> list[m.TypeExpr]:
 
 def _constants(resolver: TypeResolver, module: ParsedModule) -> list[list[Any]]:
     out: list[list[Any]] = []
-    for name, statement in module_constants(module):
+    for name, statement in module.constants.items():
         pin = (
             resolver.annotation(statement.annotation)
             if statement.annotation is not None
