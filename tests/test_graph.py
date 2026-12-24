@@ -1106,7 +1106,9 @@ def test_wires_a_class_chosen_at_runtime_into_the_make_node(tmp_path: Path) -> N
     assert [pin["name"] for pin in make["ins"]] == ["class", "size"]
 
 
-def test_makes_the_class_itself_when_a_classmethod_calls_cls(tmp_path: Path) -> None:
+def test_wires_cls_into_the_make_node_when_a_classmethod_calls_it(
+    tmp_path: Path,
+) -> None:
     graph = make_graph(
         tmp_path,
         """
@@ -1122,7 +1124,9 @@ def test_makes_the_class_itself_when_a_classmethod_calls_cls(tmp_path: Path) -> 
     )
 
     make = the_node(graph, "Make Model")
-    assert [pin["name"] for pin in make["ins"]] == ["size"]
+    entry = the_node(graph, "small")
+    assert source_of(graph, make, "class") == (entry["id"], "cls")
+    assert [pin["name"] for pin in make["ins"]] == ["class", "size"]
 
 
 def test_names_the_constructor_a_class_inherits_as_what_making_it_runs(

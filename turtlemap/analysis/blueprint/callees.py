@@ -46,14 +46,11 @@ class Callees:
         made = self._target(call)
         if isinstance(made, SymbolRef):
             constructor = self._constructor(call, made)
-            if value.node is None or name in self._profile.receiver_names:
+            if value.node is None:
                 return constructor
-            return replace(
-                constructor,
-                title=f"Make {name}",
-                receiver=value,
-                receiver_name=CHOSEN_CLASS,
-            )
+            if name not in self._profile.receiver_names:
+                constructor = replace(constructor, title=f"Make {name}")
+            return replace(constructor, receiver=value, receiver_name=CHOSEN_CLASS)
         return Callee("ext", name, pure=False, receiver=value, receiver_name=name)
 
     def closure(
