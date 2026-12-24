@@ -71,6 +71,28 @@ SHOP = {
             order = take_order(chosen)
             return order.cost()
     """,
+    "shop/offers.py": """
+        from abc import ABC, abstractmethod
+
+
+        class Offer(ABC):
+            @abstractmethod
+            def apply(self, total: int) -> int: ...
+
+
+        class Discount(Offer):
+            def apply(self, total: int) -> int:
+                return total - 1
+
+
+        class DoubleDiscount(Discount):
+            def apply(self, total: int) -> int:
+                return super().apply(total) - 1
+
+
+        def charge(offer: Offer, amount: int) -> int:
+            return offer.apply(amount)
+    """,
     "notes/text.py": """
         def shout(words: str) -> str:
             return words.upper()
@@ -93,6 +115,9 @@ PRICING = "mod:shop/pricing.py"
 ORDERS = "mod:shop/orders.py"
 REPORT = "mod:shop/report.py"
 DESK = "mod:shop/desk.py"
+OFFERS = "mod:shop/offers.py"
+DISCOUNT = "cls:shop/offers.py:Discount"
+DOUBLE_DISCOUNT = "cls:shop/offers.py:DoubleDiscount"
 NOTES = "mod:notes/text.py"
 ORDER = "cls:shop/orders.py:Order"
 SHOP_FOLDER = "pkg:shop"
@@ -473,6 +498,47 @@ def test_a_function_nothing_calls_says_no_caller_was_found(page: Page) -> None:
     call_site(page, "words").click()
 
     expect(page.locator(".call-sites")).to_contain_text("No caller found")
+
+
+def test_an_overriding_method_lists_calls_made_through_its_base(page: Page) -> None:
+    make_blueprint(page, OFFERS, "m:shop/offers.py:Discount.apply", inside=DISCOUNT)
+    call_site(page, "total").click()
+
+    rows = page.locator(".call-sites .call-row")
+    expect(rows).to_have_text(
+        [
+            "DoubleDiscount.applyshop/offers.py:16",
+            "chargeshop/offers.py:20through Offer.apply",
+        ]
+    )
+
+
+def test_opening_a_call_through_a_base_unfolds_the_overriding_method(
+    page: Page,
+) -> None:
+    make_blueprint(page, OFFERS, "m:shop/offers.py:Discount.apply", inside=DISCOUNT)
+    call_site(page, "total").click()
+    page.locator(".call-row", has_text="charge").click()
+
+    expect_unfolded_in(page, "Discount.apply", caller="charge")
+    expect(page.locator(".embed-through")).to_have_text("one way to run Offer.apply")
+    expect(arrived_at(page)).to_have_text("amount")
+
+
+def test_a_super_call_to_the_base_is_not_a_call_to_the_overriding_method(
+    page: Page,
+) -> None:
+    make_blueprint(
+        page,
+        OFFERS,
+        "m:shop/offers.py:DoubleDiscount.apply",
+        inside=DOUBLE_DISCOUNT,
+    )
+    call_site(page, "total").click()
+
+    expect(page.locator(".call-sites .call-row")).to_have_text(
+        ["chargeshop/offers.py:20through Offer.apply"]
+    )
 
 
 def make_constructor_blueprint(page: Page) -> None:

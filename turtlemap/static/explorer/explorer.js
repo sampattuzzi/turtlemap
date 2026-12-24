@@ -287,7 +287,7 @@ function explorerButtons(explorer) {
   return {
     back: button('Back (Alt+←)', '←', () => explorer.step(explorer.trail.back())),
     forward: button('Forward (Alt+→)', '→', () => explorer.step(explorer.trail.forward())),
-    foldAll: button('Fold every open node back up', '⊟ Fold all', () => { explorer.trail.current.open.clear(); explorer.render(true); }),
+    foldAll: button('Fold every open node back up', '⊟ Fold all', () => { [...explorer.trail.current.open].forEach((key) => explorer.blueprints.fold(key)); explorer.render(true); }),
     openOther: button('Open another project folder', 'Open…', () => explorer.session.showWelcome()),
     reload: button('Read the project again after editing code', '↻ Reload', () => explorer.session.reload()),
     filter: filterButton(() => explorer.filterChanged()),

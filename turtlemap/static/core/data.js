@@ -40,6 +40,7 @@ function edgesByFile(table) {
   }
   return byFile;
 }
+export function linksFrom(id) { return [...EDGES.values()].flat().filter((e) => e.from === id); }
 export function linksInto(id) { return [...EDGES.values()].flat().filter((e) => e.to === id); }
 export function setDiff(diff) { DIFF = diff; }
 export function clearNetCache() { NET_CACHE = null; }

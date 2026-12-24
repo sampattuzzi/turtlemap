@@ -38,7 +38,7 @@ export class BlueprintControls {
     const open = this.explorer.trail.current.open;
     const before = button.closest('.node').getBoundingClientRect();
     const opening = !open.has(key);
-    if (opening) open.add(key); else [...open].forEach((k) => { if (k.startsWith(key)) open.delete(k); });
+    if (opening) open.add(key); else [...open].forEach((k) => { if (k.startsWith(key)) this.fold(k); });
     this.explorer.render(true);
     const after = document.querySelector(`[data-unfold="${CSS.escape(key)}"]`);
     if (!after) return;
@@ -47,6 +47,11 @@ export class BlueprintControls {
     const embed = opening ? after.closest('.node').querySelector('.embed') : null;
     if (embed) this.bringIntoView(embed);
   }
+  fold(key) {
+    const { open, standIns } = this.explorer.trail.current;
+    open.delete(key);
+    if (standIns) standIns.delete(key);
+  }
   bringIntoView(embed) {
     const { vp, ui } = this.explorer;
     const er = embed.getBoundingClientRect(), hr = ui.vpHost.getBoundingClientRect();
@@ -54,14 +59,18 @@ export class BlueprintControls {
     if (er.bottom > hr.bottom - 70) vp.y -= Math.max(0, Math.min(er.bottom - hr.bottom + 90, er.top - hr.top - 60));
     vp.apply();
   }
-  embed(key, ref) {
+  embed(key, called) {
     const explorer = this.explorer;
-    if (!explorer.trail.current.open.has(key)) return null;
+    const { open, standIns } = explorer.trail.current;
+    if (!open.has(key)) return null;
+    const standIn = standIns && standIns.get(key);
+    const ref = standIn || called;
     const sym = lookup(ref);
     if (!sym || sym.kind !== 'function') return null;
     const wrap = el('div', { class: 'embed' });
     wrap.append(el('div', { class: 'embed-label' },
       el('span', {}, ref.path !== explorer.trail.current.path ? `↗ ${shortFile(ref.path)} · ${sym.qual}` : sym.qual),
+      standIn ? el('span', { class: 'embed-through', title: 'The call names the base method; this is one of the methods it can run' }, `one way to run ${called.sym}`) : null,
       el('button', { class: 'btn small go-into', title: 'Make this the whole view', onclick: (e) => { e.stopPropagation(); explorer.go(ref); } }, 'Go into ↘')));
     const body = this.embedBody(key, ref, sym);
     wrap.append(body.el);

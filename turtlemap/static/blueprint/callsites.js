@@ -7,6 +7,7 @@ import { shortFile } from '../core/project.js';
 const ENTER_ICON = '<svg width="11" height="11" viewBox="0 0 12 12"><path d="M10.5 10.5L3 3M3 8.5V3h5.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 const LEAVE_ICON = '<svg width="11" height="11" viewBox="0 0 12 12"><path d="M1.5 10.5L9 3M3.5 3H9v5.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 const POPOVER_WIDTH = 440;
+const NO_SITES = { sites: [], onlyBase: false };
 const CONTEXT = { left: 260, above: 60, width: 640, height: 480 };
 export class CallSites {
   constructor(explorer) {
@@ -23,19 +24,22 @@ export class CallSites {
     const entry = this.explorer.trail.current;
     const ref = { path: entry.path, sym: entry.sym };
     const callers = callersOf(ref);
-    if (callers.length === 1 && callers[0].sym) {
-      const [site, another] = await callSites(callers[0], ref).catch(() => []);
+    if (callers.length === 1 && callers[0].sym && !callers[0].through) {
+      const { sites: [site, another] } = await callSites(callers[0]).catch(() => NO_SITES);
       if (this.explorer.trail.current !== entry) return;
       if (site && !another) { this.open(callers[0], site, end); return; }
     }
-    this.list(button, ref, callers, end);
+    this.list(button, callers, end);
   }
   open(caller, site, end) {
     closePopovers();
     const { explorer } = this;
     const unfolded = unfoldKey('root', site);
-    const inside = [...explorer.trail.current.open].map((key) => unfolded + key.slice('root'.length));
-    explorer.open({ view: 'fn', path: caller.ref.path, sym: caller.ref.sym, open: new Set([unfolded, ...inside]), arrived: { id: site.id, end } });
+    const from = explorer.trail.current;
+    const outwards = (key) => unfolded + key.slice('root'.length);
+    const standIns = new Map([...(from.standIns || [])].map(([key, ref]) => [outwards(key), ref]));
+    if (caller.through) standIns.set(unfolded, { path: from.path, sym: from.sym });
+    explorer.open({ view: 'fn', path: caller.ref.path, sym: caller.ref.sym, open: new Set([unfolded, ...[...from.open].map(outwards)]), standIns, arrived: { id: site.id, end } });
     this.arrive(nodeById(explorer.scene, lookup(caller.ref), site.id), end);
   }
   arrive(hit, end) {
@@ -52,7 +56,7 @@ export class CallSites {
     const hit = nodeById(this.explorer.scene, lookup(entry), entry.arrived.id);
     if (hit) markArrival(hit, entry.arrived.end);
   }
-  list(button, ref, callers, end) {
+  list(button, callers, end) {
     closePopovers();
     const at = button.getBoundingClientRect();
     const left = Math.max(12, Math.min(at.left, window.innerWidth - POPOVER_WIDTH - 12));
@@ -66,24 +70,26 @@ export class CallSites {
       rows.append(row);
       return { caller, row };
     });
-    this.fillIn(popover, waiting, ref, end);
+    this.fillIn(popover, waiting, end);
   }
-  async fillIn(popover, waiting, ref, end) {
+  async fillIn(popover, waiting, end) {
     for (const { caller, row } of waiting) {
       if (!popover.isConnected) return;
-      const sites = await callSites(caller, ref).catch(() => []);
-      if (sites.length) row.replaceChildren(...sites.map((site) => this.callerRow(caller, site, end)));
+      const { sites, onlyBase } = await callSites(caller).catch(() => NO_SITES);
+      if (onlyBase) row.remove();
+      else if (sites.length) row.replaceChildren(...sites.map((site) => this.callerRow(caller, site, end)));
     }
   }
   callerRow(caller, site, end) {
     const line = site ? site.line : caller.sym ? caller.sym.line : null;
     const follow = () => { if (site) this.open(caller, site, end); else { closePopovers(); this.explorer.go(caller.sym ? caller.ref : { id: caller.id }); } };
     return el('button', { class: 'call-row', 'data-caller': caller.id, title: caller.ref.path, onclick: follow },
-      el('span', { class: 'call-name' }, plain(caller.ref.sym)), el('span', { class: 'call-place' }, `${shortFile(caller.ref.path)}${line ? `:${line}` : ''}`));
+      el('span', { class: 'call-name' }, plain(caller.ref.sym)), el('span', { class: 'call-place' }, `${shortFile(caller.ref.path)}${line ? `:${line}` : ''}`),
+      caller.through ? el('span', { class: 'call-through', title: 'This call may run a different class that overrides the same method' }, `through ${plain(caller.through.sym)}`) : null);
   }
 }
 function noCallers() {
-  return el('p', { class: 'udim' }, 'Nothing here calls it directly. It may still be called by a framework, through a base class or an interface, through a value whose type is not known, or after being passed along as a value.');
+  return el('p', { class: 'udim' }, 'Nothing here calls it directly. It may still be called by a framework, through an interface it does not name as a base, through a value whose type is not known, or after being passed along as a value.');
 }
 function markArrival(hit, { side, pin }) {
   hit.scene.el.querySelectorAll('.arrived').forEach((e) => e.classList.remove('arrived'));

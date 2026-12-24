@@ -72,7 +72,10 @@ const RESTORERS = new Map([['fn', restoredFunction], ['net', restoredMap]]);
 function restoredFunction(entry) {
   const named = typeof entry.path === 'string' && typeof entry.sym === 'string';
   const sym = named ? lookup({ path: entry.path, sym: entry.sym }) : null;
-  return sym && sym.kind === 'function' ? { view: 'fn', path: entry.path, sym: entry.sym, open: new Set(Array.isArray(entry.open) ? entry.open : []) } : null;
+  return sym && sym.kind === 'function' ? { view: 'fn', path: entry.path, sym: entry.sym, open: new Set(Array.isArray(entry.open) ? entry.open : []), standIns: restoredStandIns(entry.standIns) } : null;
+}
+function restoredStandIns(saved) {
+  return new Map(Array.isArray(saved) ? saved.filter((pair) => Array.isArray(pair) && lookup(pair[1])) : []);
 }
 function restoredMap(entry) {
   const known = typeof entry.focus === 'string' && net().allIds.has(entry.focus);

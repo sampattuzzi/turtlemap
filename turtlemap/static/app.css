@@ -265,6 +265,7 @@ button { cursor: pointer; }
 .call-row:hover, .call-row:focus-visible { background: var(--chrome-2); }
 .call-name { overflow-wrap: anywhere; }
 .call-place { color: var(--fg-dim); font-size: 0.9em; }
+.call-through { color: var(--accent); font-size: 0.85em; }
 .syn-row .diff-badge { margin-left: 4px; }
 .node > .box.syn > .expr { margin: 4px 7px 0 21px; }
 .node .note { color: var(--node-dim); font-family: var(--font-head); font-size: 0.9em; padding: 0 9px 6px; max-width: 320px; white-space: normal; }
