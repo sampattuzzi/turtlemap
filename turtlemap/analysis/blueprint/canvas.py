@@ -6,8 +6,9 @@ from typing import Any
 from turtlemap.analysis.blueprint.syntax import Form, rows
 from turtlemap.analysis.blueprint.text import shorten, unused_name
 from turtlemap.analysis.blueprint.values import Signature, Value
-from turtlemap.analysis.types import PinType
+from turtlemap.analysis.pin_type import PinType
 from turtlemap.analysis.workspace.parsed import SymbolRef
+from turtlemap.languages.language import Spelling
 
 MAX_NODES = 250
 
@@ -35,8 +36,8 @@ class Pin:
     cell: bool = False
     links: tuple[str, ...] = ()
 
-    def to_json(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"name": self.name, "type": self.type.to_json()}
+    def to_json(self, spelling: Spelling) -> dict[str, Any]:
+        out: dict[str, Any] = {"name": self.name, "type": self.type.to_json(spelling)}
         if self.literal is not None:
             out["lit"] = self.literal
         if self.cell:
@@ -77,14 +78,14 @@ class GraphNode:
         carries_result = self.kind in ("closure", "comprehension")
         return self.outs[0].name if carries_result and self.outs else None
 
-    def to_json(self) -> dict[str, Any]:
+    def to_json(self, spelling: Spelling) -> dict[str, Any]:
         out: dict[str, Any] = {
             "id": self.id,
             "kind": self.kind,
             "title": self.title,
             "line": self.line,
-            "ins": [pin.to_json() for pin in self.ins],
-            "outs": [pin.to_json() for pin in self.outs],
+            "ins": [pin.to_json(spelling) for pin in self.ins],
+            "outs": [pin.to_json(spelling) for pin in self.outs],
         }
         if self.target is not None:
             out["target"] = self.target.to_json()
@@ -315,9 +316,9 @@ class Graph:
             node.exec_in = False
             node.exec_out = False
 
-    def to_json(self) -> dict[str, Any]:
+    def to_json(self, spelling: Spelling) -> dict[str, Any]:
         return {
-            "nodes": [node.to_json() for node in self.nodes],
+            "nodes": [node.to_json(spelling) for node in self.nodes],
             "edges": list(self.edges),
             "exec": list(self.exec),
         }

@@ -13,7 +13,7 @@ from turtlemap.analysis.blueprint.values import (
 from turtlemap.analysis.kinds import main_type
 from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis.resolution.names import GlobalName
-from turtlemap.analysis.types import UNKNOWN, PinType
+from turtlemap.analysis.pin_type import UNKNOWN, PinType
 from turtlemap.analysis.workspace.parsed import SymbolRef
 
 

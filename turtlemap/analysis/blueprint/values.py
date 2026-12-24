@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from turtlemap.analysis.types import PinType
+from turtlemap.analysis.pin_type import PinType
 
 BOOL = PinType("bool", "bool")
 

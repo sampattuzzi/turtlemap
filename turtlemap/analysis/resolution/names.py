@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 
 from turtlemap.analysis.kinds import Kind, Kinds, known
 from turtlemap.analysis.resolution.declarations import Declarations
-from turtlemap.analysis.types import PinType
+from turtlemap.analysis.pin_type import PinType
 from turtlemap.analysis.workspace.parsed import (
     ConstantRef,
     ExternalRef,

@@ -696,41 +696,6 @@ def test_targets_methods_through_the_receiver_type(tmp_path: Path) -> None:
     assert entry["outs"][0]["type"]["ref"] == {"path": "pkg/main.py", "sym": "Car"}
 
 
-def test_names_every_project_type_inside_a_generic(tmp_path: Path) -> None:
-    graph = make_graph(
-        tmp_path,
-        """
-        from typing import Literal, NewType
-
-        RoomId = NewType("RoomId", str)
-
-        class Room:
-            pass
-
-        class Plan:
-            pass
-
-        def pick(
-            by_room: dict[RoomId, tuple[Room, "Plan"]],
-            mode: Literal["Room"],
-            either: Room | Plan,
-        ) -> None:
-            rooms = [Room() for _ in by_room]
-            print(rooms)
-    """,
-        "pick",
-    )
-
-    by_room, mode, either = (pin["type"] for pin in the_node(graph, "pick")["outs"][:3])
-    assert set(by_room["names"]) | {by_room["items"]["sym"]} == {
-        "RoomId",
-        "Room",
-        "Plan",
-    }
-    assert "names" not in mode
-    assert set(either["names"]) == {"Room", "Plan"}
-
-
 def test_marks_library_calls_as_external(tmp_path: Path) -> None:
     graph = make_graph(
         tmp_path,

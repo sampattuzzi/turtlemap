@@ -1,13 +1,10 @@
 from turtlemap.analysis import model as m
 from turtlemap.analysis.kinds import Kind
+from turtlemap.analysis.pin_type import UNKNOWN, PinType, literal_type
 from turtlemap.analysis.types import (
-    UNKNOWN,
     Field,
-    PinType,
     TypeResolver,
     TypeSystem,
-    literal_type,
-    native,
 )
 from turtlemap.analysis.unpacking import UnpackedField, receiver_fields
 from turtlemap.analysis.workspace.parsed import ParsedClass, ParsedModule, SymbolRef
@@ -26,7 +23,7 @@ def value_type(resolver: TypeResolver, value: m.Expr | None) -> PinType:
     if value is None:
         return UNKNOWN
     if isinstance(value, m.Literal):
-        return native(literal_type(value.value), profile.literal_labels)
+        return literal_type(value.value)
     if isinstance(value, m.Unary) and isinstance(value.operand, m.Literal):
         return value_type(resolver, value.operand)
     if isinstance(value, m.Sequence) and value.kind in profile.sequence_kinds:
@@ -149,10 +146,10 @@ class _FieldCollector:
             self._add(field.name, self._unpacked(field, parameters))
 
     def _add(self, name: str, kind: Kind, value: str | None = None) -> None:
-        self.seen.setdefault(name, Field(name, kind.type, value, kind.annotation))
+        self.seen.setdefault(name, Field(name, kind.type, value))
 
     def _annotated(self, annotation: m.TypeExpr) -> Kind:
-        return Kind(self.resolver.annotation(annotation), (annotation, self.module))
+        return Kind(self.resolver.annotation(annotation))
 
     def _assigned(self, value: m.Expr | None, parameters: dict[str, Kind]) -> Kind:
         if isinstance(value, m.Name):
@@ -162,9 +159,7 @@ class _FieldCollector:
     def _unpacked(self, field: UnpackedField, parameters: dict[str, Kind]) -> Kind:
         if field.annotation is not None:
             part, owner = field.annotation
-            return Kind(
-                self.resolver.system.resolver(owner).annotation(part), (part, owner)
-            )
+            return Kind(self.resolver.system.resolver(owner).annotation(part))
         if field.value is not None:
             return self._assigned(field.value, parameters)
         return Kind(UNKNOWN)
@@ -178,10 +173,7 @@ def _constructor_first(parsed: ParsedClass) -> list[m.FunctionDecl]:
 
 def _parameter_kinds(resolver: TypeResolver, method: m.FunctionDecl) -> dict[str, Kind]:
     return {
-        parameter.name: Kind(
-            resolver.annotation(parameter.annotation),
-            (parameter.annotation, resolver.module),
-        )
+        parameter.name: Kind(resolver.annotation(parameter.annotation))
         for parameter in method.params
         if parameter.annotation is not None
         and parameter.kind in ("positional_only", "positional", "keyword_only")

@@ -1,5 +1,6 @@
 from collections import Counter
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.canvas import Graph, GraphNode
@@ -8,9 +9,9 @@ from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.text import pin_name
 from turtlemap.analysis.blueprint.values import Value
 from turtlemap.analysis.resolution.resolved import ResolvedFunction
-from turtlemap.analysis.types import PinType
+from turtlemap.analysis.pin_type import PinType
 from turtlemap.analysis.workspace.parsed import SymbolRef
-from turtlemap.languages.language import Profile
+from turtlemap.languages.language import Profile, Spelling
 
 _BaseKey = tuple[str | None, str | None, str | None, str | None]
 
@@ -130,10 +131,10 @@ class AttributeReads:
         node = self._breaks.get(key)
         if node is None:
             held = self._facts.type_of(holder)
-            label = _type_name(held) or base_name
+            label = _type_name(held, self._profile.spelling) or base_name
             with self._graph.inside(frame):
                 node = self._graph.add(
-                    "break", f"Break {label}", member.line, target=held.ref
+                    "break", f"Break {label}", member.line, target=held.owner
                 )
                 node.form = Form("fields")
             self._graph.connect(node, base_name, base)
@@ -173,15 +174,9 @@ def _attribute_counts(definition: m.FunctionDecl) -> Counter[str]:
     return counts
 
 
-def _type_name(pin_type: PinType) -> str | None:
-    if pin_type.ref is not None:
-        return pin_type.ref.sym.rsplit(".", 1)[-1]
+def _type_name(pin_type: PinType, spelling: Spelling) -> str | None:
+    if pin_type.owner is not None:
+        return pin_type.owner.sym.rsplit(".", 1)[-1]
     if pin_type.cat == "any":
         return None
-    if (
-        pin_type.opt
-        and pin_type.label.startswith("Optional[")
-        and pin_type.label.endswith("]")
-    ):
-        return pin_type.label[len("Optional[") : -1]
-    return pin_type.label
+    return replace(pin_type, opt=False).text(spelling)

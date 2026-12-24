@@ -105,7 +105,7 @@ def edges(overview: dict[str, Any]) -> set[tuple[str, str, str]]:
 
 
 def expect_holds(pin: dict[str, Any], class_name: str) -> None:
-    assert pin["items"] == {"path": "src/shop/models.py", "sym": class_name}
+    assert [class_name, f"cls:src/shop/models.py:{class_name}"] in pin["parts"]
 
 
 def test_lists_every_python_module(make_project: ProjectFactory) -> None:
@@ -265,7 +265,7 @@ def test_records_the_class_a_container_field_holds(
 
     expect_holds(fields["by_name"], "Item")
     expect_holds(fields["later"], "Item")
-    assert "items" not in fields["labels"]
+    assert "parts" not in fields["labels"]
 
 
 def test_keeps_the_whole_label_of_a_long_field_type(

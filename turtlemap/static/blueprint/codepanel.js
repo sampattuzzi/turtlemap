@@ -77,21 +77,13 @@ function callerSection(ex, sym, ctx) {
   ex.append(el('div', { class: 'kind' }, 'Called from'), ctx.callers(refOf(sym)));
 }
 function typeLinks(type, ctx) {
-  const main = [type.ref, type.items].filter(Boolean);
-  const ids = new Map([...main.map((ref) => [baseSymbol(ref), ref]), ...Object.entries(type.names || {})].map(([name, ref]) => [name, namedId(ref)]));
-  const linked = new Set();
-  const words = type.label.split(/([A-Za-z_$][\w$]*)/).flatMap((word, i) => {
-    if (i % 2 === 0) return word.split(/(?<=[[(,|])/).flatMap((mark) => [mark, el('wbr')]);
-    const link = ids.has(word) && mapLink(ids.get(word), ctx, word);
-    if (link) linked.add(ids.get(word));
-    return [link || word];
-  });
-  const whole = !linked.size && main.length ? mapLink(namedId(main[0]), ctx, type.label) : null;
-  const others = [...new Set((type.also || []).map(namedId))].filter((id) => !linked.has(id)).map((id) => mapLink(id, ctx, netLabel(id))).filter(Boolean);
-  return [el('span', { class: 'pin-type', style: `color:var(--t-${type.cat})` }, whole || words), ...others.flatMap((link) => [el('span', { class: 'udim' }, ' or '), link])];
+  const parts = type.parts || [type.ref ? [type.label, symbolId(type.ref)] : type.label];
+  const shown = parts.flatMap((part) => (Array.isArray(part) ? [mapLink(part[1], ctx, part[0]) || part[0]] : breakable(part)));
+  const linked = new Set(parts.filter(Array.isArray).map(([, id]) => id));
+  const others = [...new Set((type.also || []).map(symbolId))].filter((id) => !linked.has(id)).map((id) => mapLink(id, ctx, netLabel(id))).filter(Boolean);
+  return [el('span', { class: 'pin-type', style: `color:var(--t-${type.cat})` }, shown), ...others.flatMap((link) => [el('span', { class: 'udim' }, ' or '), link])];
 }
-function baseSymbol(ref) { return ref.sym.split('.').pop(); }
-function namedId(ref) { return symbolId(ref) || `c:${ref.path}:${ref.sym}`; }
+function breakable(text) { return text.split(/(?<=[[<(,|])/).flatMap((piece) => [piece, el('wbr')]); }
 function pinSections(ex, sym, node, ctx) {
   const data = FUNCTIONS.get(fnKey(refOf(sym)));
   if (!data) return;

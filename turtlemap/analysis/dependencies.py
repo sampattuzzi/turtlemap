@@ -4,6 +4,7 @@ from typing import Any
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.kinds import Kinds, main_type
+from turtlemap.analysis.pin_type import PinType
 from turtlemap.analysis.resolution.declarations import Declarations
 from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis.resolution.resolver import resolve_function, resolve_value
@@ -113,8 +114,7 @@ class DependencyCollector:
             self.link(source, found.id, "uses")
 
     def _link_type(self, source: str, kinds: Kinds) -> None:
-        ref = main_type(kinds).ref
-        if ref is not None:
+        for ref in _classes_in(main_type(kinds)):
             self.link(source, self.target_id(ref), "uses")
 
     def _link_references(self, source: str, facts: Facts) -> None:
@@ -139,14 +139,17 @@ class DependencyCollector:
         if self.types.class_category(ref) == "enum":
             return
         for field in self.declarations.own_fields(ref):
-            for held in (field.type.ref, field.type.items):
-                if held is not None:
-                    self.link(
-                        f"f:{module.path}:{parsed.qualname}.{field.name}",
-                        self.target_id(held),
-                        "has",
-                        field.name,
-                    )
+            for held in _classes_in(field.type):
+                self.link(
+                    f"f:{module.path}:{parsed.qualname}.{field.name}",
+                    self.target_id(held),
+                    "has",
+                    field.name,
+                )
+
+
+def _classes_in(pin: PinType) -> list[SymbolRef]:
+    return [part.ref for part in pin.walk() if part.ref is not None]
 
 
 def edge_table(edges: Iterable[list[Any]]) -> dict[str, Any]:

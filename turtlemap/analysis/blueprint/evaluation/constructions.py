@@ -5,18 +5,20 @@ from turtlemap.analysis.blueprint.canvas import Graph
 from turtlemap.analysis.blueprint.syntax import Form
 from turtlemap.analysis.blueprint.text import pin_name, shorten
 from turtlemap.analysis.blueprint.values import STR, Value
-from turtlemap.analysis.types import PinType
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.languages.language import Profile
 
 
 class Constructions:
     def __init__(
         self,
+        facts: ResolvedFunction,
         profile: Profile,
         graph: Graph,
         evaluate: Callable[[m.Expr], Value],
         text: Callable[[m.Node], str],
     ) -> None:
+        self._facts = facts
         self._profile = profile
         self._graph = graph
         self._evaluate = evaluate
@@ -38,21 +40,21 @@ class Constructions:
         return self._graph.output(node, "", STR)
 
     def sequence(self, expression: m.Sequence) -> Value:
-        kind_name, cat = self._profile.sequence_kinds.get(
+        kind_name, _ = self._profile.sequence_kinds.get(
             expression.kind, (expression.kind, "list")
         )
         inputs = [
             self._element(element, index)
             for index, element in enumerate(expression.elements)
         ]
-        return self._make(kind_name, expression.line, inputs, PinType(kind_name, cat))
+        return self._make(kind_name, expression, inputs)
 
     def mapping(self, expression: m.Mapping) -> Value:
         inputs: list[tuple[str, Value]] = []
         for index, (key, value) in enumerate(zip(expression.keys, expression.values)):
             inputs += self._entry(index, key, value)
-        label, cat = self._profile.mapping_kind
-        return self._make(label, expression.line, inputs, PinType(label, cat))
+        label, _ = self._profile.mapping_kind
+        return self._make(label, expression, inputs)
 
     def _element(self, element: m.Expr, index: int) -> tuple[str, Value]:
         if isinstance(element, m.Spread):
@@ -76,15 +78,14 @@ class Constructions:
     def _make(
         self,
         label: str,
-        line: int,
+        expression: m.Expr,
         inputs: Sequence[tuple[str, Value]],
-        result: PinType,
     ) -> Value:
-        node = self._graph.add("make", f"Make {label}", line)
+        node = self._graph.add("make", f"Make {label}", expression.line)
         node.form = Form("build", label)
         for name, value in inputs:
             self._graph.connect(node, name, value)
-        return self._graph.output(node, label, result)
+        return self._graph.output(node, label, self._facts.type_of(expression))
 
 
 def _element_name(element: m.Expr, index: int) -> str:

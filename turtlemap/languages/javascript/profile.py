@@ -1,5 +1,6 @@
 from turtlemap.languages.language import (
     Profile,
+    Spelling,
     Syntax as Operators,
     TypeNames,
 )
@@ -389,8 +390,13 @@ JAVASCRIPT_PROFILE = Profile(
     function_title="Arrow function",
     awaitable_label="Promise",
     no_result_label="void",
-    variadic_label="{}",
-    keywords_label="Record<string, {}>",
+    keywords_name="Record",
+    entry_methods={
+        "entries": "pairs",
+        "keys": "keys",
+        "values": "values",
+        "get": "value if present",
+    },
     callable_label="Function",
     class_label="class",
     handler_word="catch",
@@ -401,15 +407,19 @@ JAVASCRIPT_PROFILE = Profile(
     spread_prefix="...",
     mapping_spread_prefix="...",
     follows_star_imports=True,
-    optional_label="{} | undefined",
-    literal_labels={
-        "int": "number",
-        "float": "number",
-        "str": "string",
-        "bool": "boolean",
-        "bytes": "Uint8Array",
-        "None": "undefined",
-    },
+    spelling=Spelling(
+        optional=("", " | undefined"),
+        arguments=("<", ">"),
+        arrays=frozenset({"Array"}),
+        names={
+            "int": "number",
+            "float": "number",
+            "str": "string",
+            "bool": "boolean",
+            "bytes": "Uint8Array",
+            "None": "undefined",
+        },
+    ),
 )
 
 JAVASCRIPT_SYNTAX = Operators(

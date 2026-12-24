@@ -8,7 +8,7 @@ from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.syntax import Form
 from turtlemap.analysis.blueprint.text import LABEL_LIMIT, shorten
 from turtlemap.analysis.blueprint.values import BOOL, Value
-from turtlemap.analysis.types import PinType
+from turtlemap.analysis.pin_type import PinType
 from turtlemap.analysis.resolution.expressions import gathered
 from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.languages.language import ComprehensionShape, Profile

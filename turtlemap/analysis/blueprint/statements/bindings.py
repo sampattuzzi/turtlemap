@@ -1,7 +1,5 @@
 from dataclasses import replace
-from turtlemap.analysis.types import (
-    UNKNOWN,
-)
+from turtlemap.analysis.pin_type import UNKNOWN
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.text import pin_name
 from turtlemap.analysis.blueprint.syntax import Form, chain
@@ -296,7 +294,11 @@ class Bindings:
         node.form = Form("ending", "return")
         if value is not None:
             declared = self.context.return_type
-            name = declared.label if declared is not None else "value"
+            name = (
+                declared.text(self.context.profile.spelling)
+                if declared is not None
+                else "value"
+            )
             self.context.graph.connect(
                 node,
                 name,

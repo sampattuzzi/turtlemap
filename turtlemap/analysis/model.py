@@ -213,6 +213,18 @@ class TypeLiteral(TypeExpr):
 
 
 @dataclass(eq=False)
+class TypeGroup(TypeExpr):
+    members: list[TypeExpr]
+
+
+@dataclass(eq=False)
+class TypeFunction(TypeExpr):
+    labels: list[str]
+    parameters: list[TypeExpr]
+    returns: TypeExpr
+
+
+@dataclass(eq=False)
 class TypeOther(TypeExpr):
     label: str | None = None
     cat: str = "any"

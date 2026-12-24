@@ -1,10 +1,11 @@
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.fields import class_fields, value_type
 from turtlemap.analysis.kinds import Kind, Kinds, known
-from turtlemap.analysis.type_parameters import TypeParameters
-from turtlemap.analysis.types import Field, PinType, TypeSystem
+from turtlemap.analysis.pin_type import PinType, substituted
+from turtlemap.analysis.types import Field, TypeSystem
 from turtlemap.analysis.workspace.parsed import ParsedModule, SymbolRef
 from turtlemap.analysis.workspace.reads import Keys
 
@@ -21,7 +22,7 @@ class Declarations:
     def __init__(self, types: TypeSystem) -> None:
         self.types = types
         self.workspace = types.workspace
-        self.type_parameters = TypeParameters(types.workspace)
+        self.type_parameters = types.type_parameters
         self._reads = types.workspace.reads
         self._fields: dict[SymbolRef, tuple[dict[str, OwnedField], Keys]] = {}
         self._returned: dict[SymbolRef, tuple[Kinds, Keys]] = {}
@@ -31,8 +32,7 @@ class Declarations:
     def annotated(self, annotation: m.TypeExpr | None, module: ParsedModule) -> Kinds:
         if annotation is None:
             return ()
-        pin = self.types.resolver(module).annotation(annotation)
-        return known(pin, (annotation, module))
+        return known(self.types.resolver(module).annotation(annotation))
 
     def own_fields(self, ref: SymbolRef) -> list[Field]:
         return class_fields(self.types, ref)
@@ -59,20 +59,30 @@ class Declarations:
         )
 
     def member(self, owner: PinType, name: str) -> Kinds:
-        if owner.ref is None:
+        holder = owner.owner
+        if holder is None:
             return ()
-        getter = self.getter(owner.ref, name)
+        getter = self.getter(holder, name)
         if getter is not None:
-            return self.returned(getter)
-        field = self.field(owner.ref, name)
+            return self.returned(getter, owner)
+        field = self.field(holder, name)
         if field is not None:
-            return field.kinds
-        return (Kind(METHOD),) if self.method(owner.ref, name) is not None else ()
+            return _with_arguments(field.kinds, self.types.generics.given(owner))
+        return (Kind(METHOD),) if self.method(holder, name) is not None else ()
 
-    def returned(self, function: SymbolRef) -> Kinds:
-        return self._reads.remembered(
+    def returned(self, function: SymbolRef, receiver: PinType | None = None) -> Kinds:
+        found = self._reads.remembered(
             self._returned, function, lambda: self._declared_result(function)
         )
+        if receiver is None or receiver.owner is None:
+            return found
+        generics = self.types.generics
+        holder = receiver.args[0] if receiver.ref is None else receiver
+        declaring = SymbolRef(function.path, function.sym.rpartition(".")[0])
+        inherited = _with_arguments(
+            found, generics.inherited(receiver.owner, declaring)
+        )
+        return _with_arguments(inherited, generics.given(holder))
 
     def bases(self, ref: SymbolRef) -> list[SymbolRef]:
         return [
@@ -96,8 +106,9 @@ class Declarations:
     def _merged_fields(self, ref: SymbolRef) -> dict[str, OwnedField]:
         merged: dict[str, OwnedField] = {}
         for ancestor in self.workspace.class_ancestry(ref):
+            given = self.types.generics.inherited(ref, ancestor)
             for field in self.own_fields(ancestor):
-                kinds = known(field.type, field.annotation)
+                kinds = _with_arguments(known(field.type), given)
                 nearer = merged.get(field.name)
                 if nearer is None:
                     merged[field.name] = OwnedField(ancestor, kinds)
@@ -111,3 +122,9 @@ class Declarations:
         if function is None or module is None:
             return ()
         return self.annotated(function.node.returns, module)
+
+
+def _with_arguments(kinds: Kinds, given: Mapping[str, PinType]) -> Kinds:
+    if not given:
+        return kinds
+    return tuple(replace(kind, type=substituted(kind.type, given)) for kind in kinds)

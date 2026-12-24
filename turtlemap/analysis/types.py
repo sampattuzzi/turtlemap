@@ -1,9 +1,18 @@
 import re
-from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
-from typing import Any
 
 from turtlemap.analysis import model as m
+from turtlemap.analysis.generics import Generics
+from turtlemap.analysis.pin_type import (
+    REST,
+    UNKNOWN,
+    Holding,
+    PinType,
+    literal_type,
+    union_of,
+    unwrapped,
+)
+from turtlemap.analysis.type_parameters import TypeParameters
 from turtlemap.analysis.workspace.parsed import (
     ExternalRef,
     ParsedModule,
@@ -17,72 +26,10 @@ _MODULE_PREFIX = re.compile(r"\b(?:[A-Za-z_]\w*\.)+([A-Za-z_]\w*)")
 
 
 @dataclass(frozen=True)
-class PinType:
-    label: str
-    cat: str
-    opt: bool = False
-    ref: SymbolRef | None = None
-    items: SymbolRef | None = None
-    also: tuple[SymbolRef, ...] = ()
-    names: tuple[tuple[str, SymbolRef], ...] = ()
-
-    def to_json(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"label": self.label, "cat": self.cat}
-        if self.opt:
-            out["opt"] = True
-        if self.ref is not None:
-            out["ref"] = self.ref.to_json()
-        if self.items is not None:
-            out["items"] = self.items.to_json()
-        if self.also:
-            out["also"] = [ref.to_json() for ref in self.also]
-        held = _own_names(self)
-        names = {
-            name: ref.to_json() for name, ref in self.names if (name, ref) not in held
-        }
-        if names:
-            out["names"] = names
-        return out
-
-
-UNKNOWN = PinType("Any", "any")
-
-Annotation = tuple[m.TypeExpr, ParsedModule]
-
-
-@dataclass(frozen=True)
 class Field:
     name: str
     type: PinType
     value: str | None
-    annotation: Annotation | None
-
-
-def native(pin: PinType, labels: Mapping[str, str]) -> PinType:
-    label = labels.get(pin.label)
-    return replace(pin, label=label) if label is not None else pin
-
-
-def literal_type(value: object) -> PinType:
-    if isinstance(value, bool):
-        return PinType("bool", "bool")
-    if isinstance(value, int):
-        return PinType("int", "int")
-    if isinstance(value, float):
-        return PinType("float", "float")
-    if isinstance(value, str):
-        return PinType("str", "str")
-    if isinstance(value, bytes):
-        return PinType("bytes", "bytes")
-    if value is None:
-        return PinType("None", "none")
-    return UNKNOWN
-
-
-def names_in(pins: Iterable[PinType]) -> tuple[tuple[str, SymbolRef], ...]:
-    return tuple(
-        dict.fromkeys(name for pin in pins for name in (*_own_names(pin), *pin.names))
-    )
 
 
 def clean_label(text: str) -> str:
@@ -92,6 +39,8 @@ def clean_label(text: str) -> str:
 class TypeSystem:
     def __init__(self, workspace: Workspace) -> None:
         self.workspace = workspace
+        self.type_parameters = TypeParameters(workspace)
+        self.generics = Generics(self)
         self._categories: dict[SymbolRef, tuple[str, Keys]] = {}
         self.field_cache: dict[SymbolRef, tuple[list[Field], Keys]] = {}
         self._computing: set[SymbolRef] = set()
@@ -201,72 +150,58 @@ class TypeResolver:
 
     def annotation(self, node: m.TypeExpr | None) -> PinType:
         try:
-            pin = self._annotation(node)
-            names = tuple(dict.fromkeys(self._names(node))) if node else ()
+            return unwrapped(self._read(node))
         except RecursionError:
             return UNKNOWN
-        return replace(pin, names=names) if names else pin
 
     def named(self, dotted: str) -> PinType:
         last = dotted.rsplit(".", 1)[-1]
-        names = self.names
-        resolved = self.system.workspace.resolve(self.module, dotted)
+        workspace = self.system.workspace
+        resolved = workspace.resolve(self.module, dotted)
         if (
             isinstance(resolved, SymbolRef)
-            and self.system.workspace.parsed_class(resolved) is not None
+            and workspace.parsed_class(resolved) is not None
         ):
             return self.system.class_type(resolved)
+        names = self.names
+        for category, known in (
+            ("list", names.lists),
+            ("map", names.maps),
+            ("callable", names.callables),
+            ("class", names.class_types),
+        ):
+            if last in known:
+                return PinType(last, category)
         if last in names.scalars:
             return PinType(last, names.scalars[last])
-        if last in names.lists:
-            return PinType(last, "list")
-        if last in names.maps:
-            return PinType(last, "map")
-        if last in names.callables:
-            return PinType(last, "callable")
-        if last in names.class_types:
-            return PinType(last, "class")
         if isinstance(resolved, ExternalRef) and last in names.enum_bases:
             return PinType(last, "enum")
-        return PinType(last, "object")
+        return PinType(last, "object", link=self._declaration(dotted))
 
-    def label(self, node: m.TypeExpr) -> str:
-        return clean_label(self.module.language.text(node))
+    def _declaration(self, dotted: str) -> str | None:
+        parameter = self.system.type_parameters.find(self.module, dotted)
+        if parameter is not None:
+            return parameter.id
+        constant = self.system.workspace.constant(self.module, dotted)
+        return f"c:{constant.path}:{constant.name}" if constant is not None else None
 
-    def _names(self, node: m.TypeExpr) -> Iterator[tuple[str, SymbolRef]]:
+    def _read(self, node: m.TypeExpr | None) -> PinType:
         if isinstance(node, m.TypeLiteral):
-            if node.parsed is not None:
-                yield from self._names(node.parsed)
-        elif isinstance(node, m.TypeUnion):
-            for member in node.members:
-                yield from self._names(member)
-        elif isinstance(node, m.TypeName):
-            last = node.dotted.rsplit(".", 1)[-1]
-            if last in self.names.literal:
-                return
-            workspace = self.system.workspace
-            resolved = workspace.resolve(self.module, node.dotted)
-            constant = workspace.constant(self.module, node.dotted)
-            if isinstance(resolved, SymbolRef):
-                yield last, resolved
-            elif constant is not None:
-                yield last, SymbolRef(constant.path, constant.name)
-            for argument in node.args:
-                yield from self._names(argument)
-
-    def _annotation(self, node: m.TypeExpr | None) -> PinType:
-        if node is None:
-            return UNKNOWN
-        if isinstance(node, m.TypeLiteral):
-            if node.value is None:
-                return PinType(self.module.language.profile.none_text, "none")
-            if isinstance(node.value, str):
-                if node.parsed is None:
-                    return PinType(node.value, "object")
-                return self._annotation(node.parsed)
-            return UNKNOWN
+            return self._literal(node)
         if isinstance(node, m.TypeUnion):
             return self._union(node.members)
+        if isinstance(node, m.TypeGroup):
+            members = tuple(self._read(member) for member in node.members)
+            return PinType("", "list", args=members, form="group", holds="fixed")
+        if isinstance(node, m.TypeFunction):
+            parts = [*node.parameters, node.returns]
+            return PinType(
+                "",
+                "callable",
+                args=tuple(self._read(part) for part in parts),
+                form="function",
+                labels=tuple(node.labels),
+            )
         if isinstance(node, m.TypeName):
             if node.args:
                 return self._subscripted(node)
@@ -274,78 +209,75 @@ class TypeResolver:
         if isinstance(node, m.TypeOther):
             if node.label is not None:
                 return PinType(node.label, node.cat) if node.label != "Any" else UNKNOWN
-            return PinType(self.label(node), node.cat)
+            return PinType(clean_label(self.module.language.text(node)), node.cat)
         return UNKNOWN
 
+    def _literal(self, node: m.TypeLiteral) -> PinType:
+        if node.value is None:
+            return literal_type(None)
+        if node.value is ...:
+            return REST
+        if not isinstance(node.value, str):
+            return UNKNOWN
+        if node.parsed is None:
+            return PinType(node.value, "object")
+        return self._read(node.parsed)
+
     def _subscripted(self, node: m.TypeName) -> PinType:
-        base = node.dotted
-        last = base.rsplit(".", 1)[-1]
-        args = node.args
+        last = node.dotted.rsplit(".", 1)[-1]
         names = self.names
-        label = self.label(node)
-        if last in names.optional:
-            inner = self._annotation(args[0])
-            return replace(inner, opt=True, label=self._optional(inner.label))
-        if last in names.union:
-            return self._union(args)
-        if last in names.transparent:
-            return self._annotation(args[0])
-        if last in names.awaitables:
-            return self._annotation(args[-1])
         if last in names.literal:
-            values = [arg.value for arg in args if isinstance(arg, m.TypeLiteral)]
-            first = literal_type(values[0]) if values else UNKNOWN
-            return PinType(label, first.cat)
+            return self._choice(last, node.args)
         if last in names.guards:
             return PinType("bool", "bool")
-        if last in names.class_types:
-            return replace(self._annotation(args[0]), cat="class", label=label)
-        if last in names.callables:
-            return PinType(label, "callable")
-        if last in names.lists:
-            return PinType(label, "list", items=self._held(args[0]))
-        if last in names.maps:
-            return PinType(
-                label, "map", items=self._held(args[-1]) if len(args) > 1 else None
+        if last in names.union:
+            return self._union(node.args)
+        if last in names.transparent and len(node.args) > 1:
+            return self._read(node.args[0])
+        args = tuple(self._read(argument) for argument in node.args)
+        if last in names.optional:
+            return replace(args[0], opt=True)
+        if last in names.transparent or last in names.awaitables:
+            return PinType(last, unwrapped(args[-1]).cat, args=args, form="wrapper")
+        base = self.named(node.dotted) if node.dotted else UNKNOWN
+        if last in names.lists or last in names.maps:
+            category = "list" if last in names.lists else "map"
+            return replace(base, cat=category, args=args, holds=self._holds(last, args))
+        return replace(base, args=args)
+
+    def _holds(self, name: str, args: tuple[PinType, ...]) -> Holding:
+        names = self.names
+        if name in names.tuples and REST not in args:
+            return "fixed"
+        if name in names.tuples or name in names.sequences:
+            return "each"
+        return "keyed" if name in names.mappings and len(args) == 2 else "nothing"
+
+    def _choice(self, name: str, options: list[m.TypeExpr]) -> PinType:
+        values = [
+            option.value for option in options if isinstance(option, m.TypeLiteral)
+        ]
+        category = literal_type(values[0]).cat if values else "any"
+        shown = tuple(
+            PinType(
+                (
+                    str(option.value)
+                    if isinstance(option, m.TypeLiteral)
+                    else clean_label(self.module.language.text(option))
+                ),
+                category,
             )
-        named = self.named(base) if base else UNKNOWN
-        return replace(named, label=label)
-
-    def _optional(self, label: str) -> str:
-        return self.module.language.profile.optional_label.format(label)
-
-    def _held(self, node: m.TypeExpr) -> SymbolRef | None:
-        held = self._annotation(node)
-        return held.ref or held.items
+            for option in options
+        )
+        return PinType(name, category, args=shown)
 
     def _union(self, members: list[m.TypeExpr]) -> PinType:
-        types = [self._annotation(member) for member in members]
-        rest = [member for member in types if member.cat != "none"]
-        has_none = len(rest) < len(types)
-        if not rest:
-            return PinType(self.module.language.profile.none_text, "none")
-        if len(rest) == 1:
-            only = rest[0]
-            return replace(
-                only,
-                opt=has_none or only.opt,
-                label=self._optional(only.label) if has_none else only.label,
-            )
-        categories = {member.cat for member in rest}
-        label = " | ".join(member.label for member in rest)
-        return PinType(
-            self._optional(label) if has_none else label,
-            categories.pop() if len(categories) == 1 else "any",
-            opt=has_none,
-        )
-
-
-def _own_names(pin: PinType) -> list[tuple[str, SymbolRef]]:
-    return [
-        (ref.sym.rsplit(".", 1)[-1], ref)
-        for ref in (pin.ref, pin.items)
-        if ref is not None
-    ]
+        pins = [self._read(member) for member in members]
+        present = [pin for pin in pins if pin.cat != "none"]
+        if not present:
+            return literal_type(None)
+        whole = union_of(present)
+        return replace(whole, opt=True) if len(present) < len(pins) else whole
 
 
 def _base_name(label: str) -> str:

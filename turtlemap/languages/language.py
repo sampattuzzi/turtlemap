@@ -42,6 +42,14 @@ class Syntax:
 
 
 @dataclass(frozen=True)
+class Spelling:
+    optional: tuple[str, str] = ("Optional[", "]")
+    arguments: tuple[str, str] = ("[", "]")
+    arrays: frozenset[str] = frozenset()
+    names: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class ComprehensionShape:
     badge: str
     label: str
@@ -71,6 +79,7 @@ class TypeNames:
     class_variable: frozenset[str]
     sequences: frozenset[str]
     mappings: frozenset[str]
+    parameter_bases: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -101,8 +110,9 @@ class Profile:
     descriptor_method: str | None = None
     awaitable_label: str = "Coroutine"
     no_result_label: str = "None"
-    variadic_label: str = "{}"
-    keywords_label: str = "{}"
+    tuple_name: str = ""
+    keywords_name: str = "dict"
+    entry_methods: Mapping[str, str] = field(default_factory=dict)
     callable_label: str = "Callable"
     class_label: str = "type"
     handler_word: str = "except"
@@ -115,8 +125,7 @@ class Profile:
     spread_prefix: str = "*"
     mapping_spread_prefix: str = "**"
     follows_star_imports: bool = False
-    optional_label: str = "Optional[{}]"
-    literal_labels: Mapping[str, str] = field(default_factory=dict)
+    spelling: Spelling = field(default_factory=Spelling)
 
 
 class Language:

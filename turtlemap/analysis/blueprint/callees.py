@@ -5,7 +5,7 @@ from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.values import Signature, Value
 from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis.resolution.shapes import CallShape
-from turtlemap.analysis.types import UNKNOWN, PinType
+from turtlemap.analysis.pin_type import UNKNOWN, PinType
 from turtlemap.analysis.workspace.parsed import (
     ExternalRef,
     ParsedModule,

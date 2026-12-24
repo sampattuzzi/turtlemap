@@ -49,6 +49,9 @@ class SignatureLowering:
                 [self.type_expr(argument) for argument in args],
                 origin=node,
             )
+        if isinstance(node, ast.List):
+            members = [self.type_expr(member) for member in node.elts]
+            return m.TypeGroup(line, end, members, origin=node)
         return m.TypeOther(line, end, value=self.expr(node), origin=node)
 
     def parameters(self, arguments: ast.arguments) -> list[m.Parameter]:

@@ -7,7 +7,7 @@ from turtlemap.analysis.blueprint.statements.bindings import Bindings
 from turtlemap.analysis.blueprint.statements.context import BuildContext
 from turtlemap.analysis.blueprint.text import LABEL_LIMIT, short_name, shorten
 from turtlemap.analysis.blueprint.values import BOOL, Environment, Value
-from turtlemap.analysis.types import UNKNOWN
+from turtlemap.analysis.pin_type import UNKNOWN
 
 FIRST_SET_BY_BRANCH = "first set by the branch"
 
@@ -176,7 +176,7 @@ class ControlFlow:
             "raise",
             title,
             line,
-            target=value.type.ref if value.literal is not None else None,
+            target=value.type.owner if value.literal is not None else None,
         )
         node.form = (
             Form("prefix", f"raise {name}")

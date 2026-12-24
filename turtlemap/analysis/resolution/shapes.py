@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from turtlemap.analysis import model as m
 from turtlemap.analysis.kinds import main_type
 from turtlemap.analysis.resolution.declarations import Declarations
-from turtlemap.analysis.types import PinType
+from turtlemap.analysis.pin_type import PinType
 from turtlemap.analysis.workspace.parsed import ParsedModule, SymbolRef
 
 

@@ -332,8 +332,15 @@ PYTHON_PROFILE = Profile(
     },
     types=PYTHON_TYPES,
     sequence_kinds={"tuple": _TUPLE, "list": _LIST, "set": _SET},
-    variadic_label="tuple[{}, ...]",
-    keywords_label="dict[str, {}]",
+    tuple_name="tuple",
+    entry_methods={
+        "items": "pairs",
+        "keys": "keys",
+        "values": "values",
+        "get": "value if present",
+        "pop": "value",
+        "setdefault": "value",
+    },
 )
 
 PYTHON_SYNTAX = Syntax(

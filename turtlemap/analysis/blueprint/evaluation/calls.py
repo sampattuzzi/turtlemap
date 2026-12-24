@@ -10,7 +10,7 @@ from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.text import pin_name, short_name
 from turtlemap.analysis.blueprint.values import Signature, Value
 from turtlemap.analysis.resolution.resolved import ResolvedFunction
-from turtlemap.analysis.types import UNKNOWN, PinType
+from turtlemap.analysis.pin_type import UNKNOWN, PinType
 from turtlemap.analysis.workspace.parsed import ParsedModule
 
 

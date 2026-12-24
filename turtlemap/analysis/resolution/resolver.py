@@ -1,15 +1,19 @@
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from typing import TypeVar
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.kinds import Kind, Kinds, element_of, joined, known, main_type
+from turtlemap.analysis.pin_type import (
+    PinType,
+    class_of,
+    gathered_arguments,
+    gathered_keywords,
+)
 from turtlemap.analysis.resolution.declarations import Declarations
 from turtlemap.analysis.resolution.expressions import Expressions
 from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis.resolution.names import CALLABLE, GlobalNames
 from turtlemap.analysis.resolution.scope import Environment, Scope, merged
-from turtlemap.analysis.types import PinType, names_in, native
 from turtlemap.analysis.workspace.parsed import ParsedFunction, ParsedModule, SymbolRef
 
 _MOST_LOOP_PASSES = 3
@@ -137,7 +141,7 @@ class _Resolver:
         annotated = self.facts.kinds_of(first)
         if first.annotation is not None and (
             first.name not in self._profile.receiver_names
-            or main_type(annotated).ref is not None
+            or main_type(annotated).owner is not None
         ):
             return
         kinds = self._own_kinds(function)
@@ -149,19 +153,16 @@ class _Resolver:
         assert self._owner is not None
         own = self._declarations.types.class_type(self._owner)
         if function.binding == "class":
-            own = replace(own, cat="class", label=f"type[{own.label}]")
+            own = class_of(self._profile, own)
         return (Kind(own),)
 
     def _bind_parameters(self, function: m.FunctionDecl) -> None:
         for parameter in function.params:
             kinds = self._declarations.annotated(parameter.annotation, self._module)
             if parameter.kind == "variadic":
-                label = self._profile.variadic_label
-                if label != "{}" or not kinds:
-                    kinds = (_gathering(label, "list", kinds),)
+                kinds = (Kind(gathered_arguments(self._profile, main_type(kinds))),)
             elif parameter.kind == "variadic_keyword":
-                label = self._profile.keywords_label
-                kinds = (_gathering(label, "map", kinds),)
+                kinds = (Kind(gathered_keywords(self._profile, main_type(kinds))),)
             self.scope.bind(parameter.name, kinds)
             self.scope.declare(parameter.name, kinds)
             self.facts.record(parameter, kinds)
@@ -233,17 +234,24 @@ class _Resolver:
             result = joined(returned)
         else:
             result = (Kind(PinType(self._profile.no_result_label, "none")),)
-        shown = native(main_type(result), self._profile.literal_labels).label
-        prefix = "async " if function.is_async else ""
-        if function.is_async:
-            shown = self._profile.awaitable_label
-        parameters = ", ".join(
+        shown = (
+            PinType(self._profile.awaitable_label, "any")
+            if function.is_async
+            else main_type(result)
+        )
+        parameters = tuple(
             parameter.name
             for parameter in function.params
             if parameter.kind in ("positional_only", "positional")
         )
         return Kind(
-            PinType(f"{prefix}({parameters}) ⇒ {shown}", "callable"),
+            PinType(
+                "async " if function.is_async else "",
+                "callable",
+                args=(shown,),
+                form="function",
+                labels=parameters,
+            ),
             returns=result,
             is_async=function.is_async,
         )
@@ -428,15 +436,6 @@ def _declared_elsewhere(body: Sequence[m.Stmt]) -> frozenset[str]:
         elif not isinstance(node, (m.FunctionDef, m.ClassDef, m.Expr, m.TypeExpr)):
             pending.extend(m.children(node))
     return frozenset(found)
-
-
-def _gathering(label: str, category: str, each: Kinds) -> Kind:
-    pin = main_type(each)
-    return Kind(
-        PinType(
-            label.format(pin.label), category, items=pin.ref, names=names_in((pin,))
-        )
-    )
 
 
 def _on(

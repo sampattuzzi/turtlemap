@@ -149,4 +149,5 @@ PYTHON_TYPES = TypeNames(
     class_variable=frozenset({"ClassVar"}),
     sequences=_SEQUENCE_ANNOTATIONS,
     mappings=_MAPPING_ANNOTATIONS,
+    parameter_bases=frozenset({"Generic", "Protocol"}),
 )

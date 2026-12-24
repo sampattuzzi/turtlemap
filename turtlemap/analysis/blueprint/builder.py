@@ -46,8 +46,7 @@ class _FunctionGraphBuilder:
         except GraphFull:
             self._mark_truncated()
         self.context.graph.strip_exec_when_only_returns(entry)
-        graph = self.context.graph.to_json()
-        self._native_labels(graph)
+        graph = self.context.graph.to_json(self.context.profile.spelling)
         if self._truncated:
             graph["truncated"] = True
         return graph
@@ -166,16 +165,6 @@ class _FunctionGraphBuilder:
         for target, value in bindings:
             self.bindings.bind(target, value, statement.line)
         self._run_block(statement.body)
-
-    def _native_labels(self, graph: dict[str, Any]) -> None:
-        labels = self.context.profile.literal_labels
-        if not labels:
-            return
-        for node in graph.get("nodes", []):
-            for pin in [*node.get("ins", []), *node.get("outs", [])]:
-                kind = pin.get("type")
-                if isinstance(kind, dict) and kind.get("label") in labels:
-                    kind["label"] = labels[kind["label"]]
 
     def _source_title(self, statement: m.Stmt) -> str:
         text = self.context.text(statement)

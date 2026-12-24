@@ -12,13 +12,15 @@ from turtlemap.analysis.type_parameters import (
     TypeParameters,
     bound_names,
 )
-from turtlemap.analysis.types import (
-    Field,
-    PinType,
-    TypeResolver,
-    TypeSystem,
+from turtlemap.analysis.pin_type import (
     UNKNOWN,
+    class_of,
+    gathered_arguments,
+    gathered_keywords,
+    literal_type,
+    union_of,
 )
+from turtlemap.analysis.types import Field, TypeResolver, TypeSystem
 from turtlemap.analysis.workspace.parsed import (
     ExternalRef,
     ParsedClass,
@@ -26,6 +28,7 @@ from turtlemap.analysis.workspace.parsed import (
     ParsedModule,
     SymbolRef,
 )
+from turtlemap.languages.language import Spelling
 
 
 def module_summary(types: TypeSystem, module: ParsedModule) -> dict[str, Any]:
@@ -80,14 +83,10 @@ def function_summary(
         "complexity": m.decision_points(node) + 1,
         "params": parameters(resolver, module, function),
         "returns": (
-            resolver.annotation(node.returns).to_json()
+            resolver.annotation(node.returns)
             if node.returns is not None
-            else (
-                PinType(profile.none_text, "none").to_json()
-                if node.is_constructor
-                else UNKNOWN.to_json()
-            )
-        ),
+            else literal_type(None) if node.is_constructor else UNKNOWN
+        ).to_json(profile.spelling),
     }
     if node.is_async:
         summary["async"] = True
@@ -127,20 +126,18 @@ def parameters(
             out.append(
                 [
                     f"{profile.spread_prefix}{parameter.name}",
-                    PinType(
-                        profile.variadic_label.format(_label(resolver, parameter)),
-                        "list",
-                    ).to_json(),
+                    gathered_arguments(
+                        profile, resolver.annotation(parameter.annotation)
+                    ).to_json(profile.spelling),
                 ]
             )
         else:
             out.append(
                 [
                     f"{profile.mapping_spread_prefix}{parameter.name}",
-                    PinType(
-                        profile.keywords_label.format(_label(resolver, parameter)),
-                        "map",
-                    ).to_json(),
+                    gathered_keywords(
+                        profile, resolver.annotation(parameter.annotation)
+                    ).to_json(profile.spelling),
                 ]
             )
     return out
@@ -183,7 +180,7 @@ def _class_summaries(
         summary["typeParams"] = [
             [found.parameter.name, _bound_type(types, found)] for found in parameters
         ]
-    summary.update(_field_lists(fields, is_enum))
+    summary.update(_field_lists(fields, is_enum, module.language.profile.spelling))
     doc = _first_paragraph(parsed.node.doc)
     if doc:
         summary["doc"] = doc
@@ -209,13 +206,15 @@ def _bases(types: TypeSystem, ref: SymbolRef) -> tuple[list[dict[str, str]], lis
     return bases, external_bases
 
 
-def _field_lists(fields: list[Field], is_enum: bool) -> dict[str, list[list[Any]]]:
+def _field_lists(
+    fields: list[Field], is_enum: bool, spelling: Spelling
+) -> dict[str, list[list[Any]]]:
     if is_enum:
         return {
             "members": [[field.name, field.value or ""] for field in fields],
             "fields": [],
         }
-    return {"fields": [[field.name, field.type.to_json()] for field in fields]}
+    return {"fields": [[field.name, field.type.to_json(spelling)] for field in fields]}
 
 
 def _nested_classes(module: ParsedModule, parsed: ParsedClass) -> list[ParsedClass]:
@@ -233,9 +232,7 @@ def _bound_type(types: TypeSystem, found: FoundParameter) -> dict[str, Any] | No
         return None
     resolver = types.resolver(found.module)
     pins = [resolver.named(name) for name in names]
-    if len(pins) == 1:
-        return pins[0].to_json()
-    return PinType(" | ".join(pin.label for pin in pins), "any").to_json()
+    return union_of(pins).to_json(resolver.module.language.profile.spelling)
 
 
 def _annotations(node: m.FunctionDecl) -> list[m.TypeExpr]:
@@ -255,7 +252,8 @@ def _constants(resolver: TypeResolver, module: ParsedModule) -> list[list[Any]]:
             if statement.annotation is not None
             else value_type(resolver, statement.value)
         )
-        out.append([name, pin.to_json(), value_text(module, statement.value) or ""])
+        shown = pin.to_json(module.language.profile.spelling)
+        out.append([name, shown, value_text(module, statement.value) or ""])
     return out
 
 
@@ -279,22 +277,14 @@ def _param(
         pin = (
             owner
             if parameter.name == profile.instance_receiver
-            else PinType(f"type[{owner.label}]", "class", ref=owner.ref)
+            else class_of(profile, owner)
         )
     else:
         pin = resolver.annotation(parameter.annotation)
-    entry: list[Any] = [parameter.name, pin.to_json()]
+    entry: list[Any] = [parameter.name, pin.to_json(profile.spelling)]
     if parameter.default is not None:
         entry.append(value_text(module, parameter.default) or "")
     return entry
-
-
-def _label(resolver: TypeResolver, parameter: m.Parameter) -> str:
-    return (
-        resolver.annotation(parameter.annotation).label
-        if parameter.annotation is not None
-        else "Any"
-    )
 
 
 def _first_paragraph(doc: str | None) -> str | None:

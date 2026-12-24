@@ -14,7 +14,7 @@ from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.syntax import Form
 from turtlemap.analysis.blueprint.values import CALLABLE, NONE, Value
 from turtlemap.analysis.resolution.resolved import ResolvedFunction
-from turtlemap.analysis.types import UNKNOWN, PinType
+from turtlemap.analysis.pin_type import UNKNOWN, PinType
 from turtlemap.analysis.workspace.parsed import ParsedModule
 
 _Handler = Callable[[m.Expr], Value]
@@ -51,7 +51,7 @@ class Expressions:
         )
         self.operations = Operations(facts, flow.graph, self.value, self._text)
         self.constructions = Constructions(
-            self._profile, flow.graph, self.value, self._text
+            facts, self._profile, flow.graph, self.value, self._text
         )
         self.comprehensions = Comprehensions(
             facts, self._profile, scope, flow, self.value, self._text

@@ -7,7 +7,7 @@ from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis.resolution.names import GlobalName, starts_at_variable
 from turtlemap.analysis.resolution.shapes import CallShape, shape_of
 from turtlemap.analysis.resolution.targets import target_id
-from turtlemap.analysis.types import PinType
+from turtlemap.analysis.pin_type import PinType
 from turtlemap.analysis.workspace.parsed import ParsedModule, Resolved, SymbolRef
 
 
@@ -35,7 +35,7 @@ class ResolvedFunction:
     def type_of(self, node: m.Node) -> PinType:
         kinds = self._kinds.get(node, ())
         main = main_type(kinds)
-        others = [kind.type.ref for kind in kinds if kind.type.ref != main.ref]
+        others = [kind.type.owner for kind in kinds if kind.type.owner != main.owner]
         refs = tuple(dict.fromkeys(ref for ref in others if ref is not None))
         return replace(main, also=refs) if refs else main
 

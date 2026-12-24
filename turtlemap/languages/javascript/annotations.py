@@ -22,9 +22,9 @@ class TypeAnnotations:
                 self._inner,
             ),
             "literal_type": self._literal,
-            "function_type": _shaped("callable"),
+            "function_type": self._function,
             "object_type": _shaped("map"),
-            "tuple_type": _shaped("list"),
+            "tuple_type": self._tuple,
         }
 
     def annotation(self, node: Syntax | None) -> m.TypeExpr | None:
@@ -79,6 +79,24 @@ class TypeAnnotations:
             [self.expression(inner)] if inner is not None else [],
             origin=node,
         )
+
+    def _tuple(self, node: Syntax) -> m.TypeExpr:
+        line, end = ts.span(node)
+        members = [self.expression(member) for member in ts.named(node)]
+        return m.TypeGroup(line, end, members, origin=node)
+
+    def _function(self, node: Syntax) -> m.TypeExpr:
+        line, end = ts.span(node)
+        labels: list[str] = []
+        parameters: list[m.TypeExpr] = []
+        for parameter in ts.named(ts.field(node, "parameters")):
+            pattern = parameter.child_by_field_name("pattern")
+            optional = "?" if parameter.type == "optional_parameter" else ""
+            labels.append(ts.decode((pattern or parameter).text) + optional)
+            annotation = self.annotation(parameter.child_by_field_name("type"))
+            parameters.append(annotation or m.TypeOther(line, end, "Any"))
+        returns = self.expression(ts.field(node, "return_type"))
+        return m.TypeFunction(line, end, labels, parameters, returns, origin=node)
 
     def _union(self, node: Syntax) -> m.TypeExpr:
         line, end = ts.span(node)

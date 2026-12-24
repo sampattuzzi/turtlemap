@@ -13,7 +13,7 @@ from turtlemap.analysis.project import Piece, Project
 from turtlemap.analysis.workspace.parsed import MISSING, content_digest
 from turtlemap.analysis.workspace.reads import SOURCE
 
-CACHE_VERSION = "14"
+CACHE_VERSION = "15"
 UNKNOWN = "unknown"
 KEPT_VERSIONS = 3
 KEPT_FOLDERS = 3
