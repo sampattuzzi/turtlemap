@@ -37,6 +37,16 @@ class PinType:
 
 UNKNOWN = PinType("Any", "any")
 
+Annotation = tuple[m.TypeExpr, ParsedModule]
+
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+    type: PinType
+    value: str | None
+    annotation: Annotation | None
+
 
 def native(pin: PinType, labels: Mapping[str, str]) -> PinType:
     label = labels.get(pin.label)
@@ -67,9 +77,7 @@ class TypeSystem:
     def __init__(self, workspace: Workspace) -> None:
         self.workspace = workspace
         self._categories: dict[SymbolRef, tuple[str, Keys]] = {}
-        self.field_cache: dict[
-            SymbolRef, tuple[list[tuple[str, PinType, str | None]], Keys]
-        ] = {}
+        self.field_cache: dict[SymbolRef, tuple[list[Field], Keys]] = {}
         self._computing: set[SymbolRef] = set()
 
     def resolver(self, module: ParsedModule) -> "TypeResolver":

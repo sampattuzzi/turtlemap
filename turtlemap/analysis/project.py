@@ -7,6 +7,7 @@ from typing import Any
 
 from turtlemap.analysis.dependencies import DependencyCollector, edge_table
 from turtlemap.analysis.blueprint.builder import build_function_graph
+from turtlemap.analysis.resolution.declarations import Declarations
 from turtlemap.analysis.outline import function_code, module_outline
 from turtlemap.analysis.symbols import module_summary
 from turtlemap.analysis.types import TypeSystem
@@ -67,6 +68,7 @@ class Project:
             else Workspace(self.root, files)
         )
         self.types = TypeSystem(self.workspace)
+        self.declarations = Declarations(self.types)
         self._lock = threading.RLock()
         self._overview: dict[str, Any] | None = None
         self._pieces: tuple[Sequence[Piece], float] | None = None
@@ -94,7 +96,7 @@ class Project:
             self._known.update((piece.path, piece) for piece in pieces)
 
     def pieces(self, paths: Iterable[str]) -> list[Piece]:
-        collector = DependencyCollector(self.types)
+        collector = DependencyCollector(self.declarations)
         with self._lock:
             return [self._piece(path, collector) for path in paths]
 
@@ -144,6 +146,7 @@ class Project:
         with self._lock:
             self.workspace.refresh()
             self.types = TypeSystem(self.workspace)
+            self.declarations = Declarations(self.types)
             self._overview = None
             self._pieces = None
 
