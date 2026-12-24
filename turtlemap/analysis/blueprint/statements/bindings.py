@@ -6,7 +6,6 @@ from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.text import pin_name
 from turtlemap.analysis.blueprint.syntax import Form, chain
 from turtlemap.analysis.blueprint.values import BOOL, Value
-from turtlemap.analysis.blueprint.code_shapes import assigned_names
 from turtlemap.analysis.blueprint.code_shapes import flat_targets, target_label
 from turtlemap.analysis.blueprint.statements.context import BuildContext
 from turtlemap.analysis.blueprint.canvas import Pin
@@ -40,7 +39,7 @@ class Bindings:
         if statement.value is None:
             return
         targets = statement.targets
-        names = assigned_names(targets[0]) if len(targets) == 1 else None
+        names = m.assigned_names(targets[0]) if len(targets) == 1 else None
         call, awaited = _unwrap_call(statement.value)
         if (
             call is not None

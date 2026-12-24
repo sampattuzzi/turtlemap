@@ -31,16 +31,6 @@ def outer_names(function: Closure) -> frozenset[str]:
     )
 
 
-def reassigned_globals(module_body: list[m.Stmt]) -> frozenset[str]:
-    return frozenset(
-        name
-        for statement in module_body
-        for node in m.walk(statement)
-        if isinstance(node, m.Global)
-        for name in node.names
-    )
-
-
 def _closures_in(nodes: list[m.Stmt] | list[m.Expr]) -> list[Closure]:
     found: list[Closure] = []
     for root in nodes:

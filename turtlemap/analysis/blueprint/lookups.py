@@ -2,11 +2,7 @@ import json
 from collections.abc import Sequence
 
 from turtlemap.analysis import model as m
-from turtlemap.analysis.blueprint.captures import reassigned_globals
-from turtlemap.analysis.blueprint.code_shapes import (
-    assigned_names,
-    is_literal_expression,
-)
+from turtlemap.analysis.blueprint.code_shapes import is_literal_expression
 from turtlemap.analysis.blueprint.members import Member, members_of
 from turtlemap.analysis.blueprint.text import LITERAL_LIMIT, shorten
 from turtlemap.analysis.blueprint.values import STR, Value
@@ -26,10 +22,8 @@ class TypeLookups:
         self.workspace = system.workspace
         self.module = module
         self.profile = module.language.profile
-        self.module_variables = _module_variables(module)
-        self.reassigned_globals = reassigned_globals(module.body) & frozenset(
-            self.module_variables
-        )
+        self.module_variables = module.variables
+        self.reassigned_globals = module.reassigned_variables
         self._resolvers: dict[str, TypeResolver] = {}
         self._members: dict[SymbolRef, dict[str, Member]] = {}
 
@@ -227,43 +221,6 @@ class TypeLookups:
             resolver = self.system.resolver(module)
             self._resolvers[module.path] = resolver
         return resolver
-
-
-def _module_variables(
-    module: ParsedModule,
-) -> dict[str, tuple[m.TypeExpr | None, m.Expr | None]]:
-    variables: dict[str, tuple[m.TypeExpr | None, m.Expr | None]] = {}
-    pending: list[m.Stmt] = list(module.body)
-    while pending:
-        statement = pending.pop(0)
-        if isinstance(statement, m.Assign):
-            if (
-                statement.annotation is not None
-                and len(statement.targets) == 1
-                and isinstance(statement.targets[0], m.Name)
-            ):
-                variables[statement.targets[0].id] = (
-                    statement.annotation,
-                    statement.value,
-                )
-                continue
-            for target in statement.targets:
-                for name in assigned_names(target) or []:
-                    variables.setdefault(name.lstrip("*"), (None, statement.value))
-        elif isinstance(statement, m.If):
-            pending.extend([*statement.body, *statement.orelse])
-        elif isinstance(statement, m.Try):
-            pending.extend(
-                [
-                    *statement.body,
-                    *statement.orelse,
-                    *statement.finalbody,
-                    *(item for handler in statement.handlers for item in handler.body),
-                ]
-            )
-    for name in module.top_level:
-        variables.pop(name, None)
-    return variables
 
 
 def _is_class_variable(module: ParsedModule, annotation: m.TypeExpr) -> bool:

@@ -35,23 +35,6 @@ def target_label(
     return shorten(text(target), LABEL_LIMIT)
 
 
-def assigned_names(target: m.Expr) -> list[str] | None:
-    if isinstance(target, m.Name):
-        return [target.id]
-    if isinstance(target, m.Spread):
-        names = assigned_names(target.value)
-        return [f"*{name}" for name in names] if names is not None else None
-    if isinstance(target, m.Sequence):
-        collected: list[str] = []
-        for element in target.elements:
-            names = assigned_names(element)
-            if names is None:
-                return None
-            collected.extend(names)
-        return collected
-    return None
-
-
 def flat_targets(target: m.Expr) -> list[m.Expr]:
     if isinstance(target, m.Sequence):
         return [leaf for element in target.elements for leaf in flat_targets(element)]

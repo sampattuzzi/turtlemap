@@ -474,6 +474,23 @@ def bound_names(definition: FunctionDecl | Function) -> frozenset[str]:
     return frozenset(names)
 
 
+def assigned_names(target: Expr) -> list[str] | None:
+    if isinstance(target, Name):
+        return [target.id]
+    if isinstance(target, Spread):
+        names = assigned_names(target.value)
+        return [f"*{name}" for name in names] if names is not None else None
+    if isinstance(target, Sequence):
+        collected: list[str] = []
+        for element in target.elements:
+            names = assigned_names(element)
+            if names is None:
+                return None
+            collected.extend(names)
+        return collected
+    return None
+
+
 def decision_points(definition: FunctionDecl) -> int:
     count = 0
     for node in walk(definition):

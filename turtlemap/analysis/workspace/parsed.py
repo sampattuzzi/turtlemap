@@ -2,9 +2,15 @@ import hashlib
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path, PurePosixPath
 
 from turtlemap.analysis import model as m
+from turtlemap.analysis.workspace.variables import (
+    Variable,
+    module_variables,
+    names_declared_global,
+)
 from turtlemap.languages.language import ImportBinding, Language, Locate
 from turtlemap.languages.registry import STDLIB_MODULES, language_for
 
@@ -61,6 +67,14 @@ class ParsedModule:
     classes: dict[str, ParsedClass] = field(default_factory=dict)
     functions: dict[str, ParsedFunction] = field(default_factory=dict)
     top_level: dict[str, str] = field(default_factory=dict)
+
+    @cached_property
+    def variables(self) -> dict[str, Variable]:
+        return module_variables(self.body, self.top_level)
+
+    @cached_property
+    def reassigned_variables(self) -> frozenset[str]:
+        return names_declared_global(self.body) & frozenset(self.variables)
 
     @property
     def body(self) -> list[m.Stmt]:
