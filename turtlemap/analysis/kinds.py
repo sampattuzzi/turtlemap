@@ -35,8 +35,8 @@ def joined(alternatives: Iterable[Kinds]) -> Kinds:
             earlier = found.get(plain)
             if earlier is None or (kind.type.opt and not earlier.type.opt):
                 found[plain] = kind
-    typed_first = sorted(found.values(), key=lambda kind: kind.type.cat == "any")
-    return _absent_as_optional(tuple(typed_first)[:_MOST_ALTERNATIVES])
+    best_known_first = sorted(found.values(), key=lambda kind: _vagueness(kind.type))
+    return _absent_as_optional(tuple(best_known_first)[:_MOST_ALTERNATIVES])
 
 
 def element_of(types: TypeSystem, kinds: Kinds) -> Kinds:
@@ -47,6 +47,12 @@ def item_of(types: TypeSystem, kinds: Kinds, key: m.Expr) -> Kinds:
     if isinstance(key, m.Slice):
         return kinds
     return joined(_item(types, kind, key) for kind in kinds)
+
+
+def _vagueness(pin: PinType) -> int:
+    if pin.cat == "any":
+        return 2
+    return 1 if pin.cat == "object" and pin.ref is None else 0
 
 
 def _absent_as_optional(kinds: Kinds) -> Kinds:
