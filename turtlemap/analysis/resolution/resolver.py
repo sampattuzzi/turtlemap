@@ -67,6 +67,8 @@ class _Resolver:
         self._bind_receiver(function)
         self._bind_parameters(function)
         self._bind_unannotated_receiver(function)
+        if function.returns is not None:
+            self._annotated(function.returns)
         self._body(function.body)
 
     def function(self, function: m.Function) -> Kinds:
@@ -137,7 +139,9 @@ class _Resolver:
     def _bind_receiver(self, function: m.FunctionDecl) -> None:
         if function.implicit_receiver is not None and self._owner is not None:
             self.scope.names.add(function.implicit_receiver)
-            self.scope.bind(function.implicit_receiver, self._own_kinds(function))
+            own = self._own_kinds(function)
+            self.scope.bind(function.implicit_receiver, own)
+            self.facts.record(function, own)
 
     def _bind_unannotated_receiver(self, function: m.FunctionDecl) -> None:
         positional = [
@@ -176,7 +180,8 @@ class _Resolver:
             kinds = self._declarations.annotated(parameter.annotation, self._module)
             if parameter.kind == "variadic":
                 label = self._profile.variadic_label
-                kinds = (_gathering(label, "list", kinds),)
+                if label != "{}" or not kinds:
+                    kinds = (_gathering(label, "list", kinds),)
             elif parameter.kind == "variadic_keyword":
                 label = self._profile.keywords_label
                 kinds = (_gathering(label, "map", kinds),)
@@ -187,6 +192,8 @@ class _Resolver:
     def _define_function(self, statement: m.FunctionDef) -> None:
         function = statement.function
         self.expressions.visit(function.decorators)
+        if function.anonymous:
+            self.scope.names.add(function.name)
         self.scope.bind(function.name, (Kind(CALLABLE),))
         kinds = self._closure(function, None)
         self.scope.bind(function.name, kinds)
@@ -206,6 +213,7 @@ class _Resolver:
             self.expressions.visit(m.children(parameter))
         if function.returns is not None:
             self.expressions.visit([function.returns])
+            self._annotated(function.returns)
         outer = self.scope
         inner = Scope(_own_names(function), outer)
 
@@ -258,7 +266,9 @@ class _Resolver:
             if parameter.kind in ("positional_only", "positional")
         )
         return Kind(
-            PinType(f"{prefix}({parameters}) ⇒ {shown}", "callable"), returns=result
+            PinType(f"{prefix}({parameters}) ⇒ {shown}", "callable"),
+            returns=result,
+            is_async=function.is_async,
         )
 
     def _assign(self, statement: m.Assign) -> None:
@@ -269,12 +279,17 @@ class _Resolver:
         )
         if statement.annotation is not None:
             self.expressions.visit([statement.annotation])
-            value = self._declarations.annotated(statement.annotation, self._module)
+            value = self._annotated(statement.annotation)
             for target in statement.targets:
                 if isinstance(target, m.Name):
                     self.scope.declare(target.id, value)
         for target in statement.targets:
             self.expressions.bind(target, value)
+
+    def _annotated(self, annotation: m.TypeExpr) -> Kinds:
+        kinds = self._declarations.annotated(annotation, self._module)
+        self.facts.record(annotation, kinds)
+        return kinds
 
     def _augmented_assign(self, statement: m.AugAssign) -> None:
         self.expressions.value(statement.target)

@@ -264,7 +264,8 @@ class Expressions:
             if kind.type.cat == "class" and kind.type.ref is not None:
                 results.append(self._run(call, kind.type.ref, awaited=awaited))
             elif kind.returns is not None:
-                results.append(kind.returns)
+                waiting = kind.is_async and not awaited
+                results.append(self._awaitable() if waiting else kind.returns)
         return joined(results)
 
     def _run(self, call: m.Call, target: Resolved, *, awaited: bool) -> Kinds:
@@ -280,8 +281,11 @@ class Expressions:
             return ()
         function = workspace.parsed_function(target)
         if function is not None and function.node.is_async and not awaited:
-            return (Kind(PinType(self._profile.awaitable_label, "any")),)
+            return self._awaitable()
         return self._declarations.returned(target)
+
+    def _awaitable(self) -> Kinds:
+        return (Kind(PinType(self._profile.awaitable_label, "any")),)
 
     def _inherited(self, owner: SymbolRef) -> Kinds:
         return joined(
@@ -297,9 +301,13 @@ class Expressions:
 
     def _binary(self, expression: m.Binary) -> Kinds:
         left, right = self.value(expression.left), self.value(expression.right)
-        category = main_type(left).cat
-        if category == "str" or (
-            category != "any" and category == main_type(right).cat
+        categories = (main_type(left).cat, main_type(right).cat)
+        if categories == ("int", "float"):
+            return right
+        if (
+            categories[0] == "str"
+            or categories == ("float", "int")
+            or (categories[0] != "any" and categories[0] == categories[1])
         ):
             return left
         return ()

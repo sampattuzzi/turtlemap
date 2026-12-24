@@ -37,6 +37,8 @@ def value_type(resolver: TypeResolver, value: m.Expr | None) -> PinType:
         return UNKNOWN
     if isinstance(value, m.Literal):
         return native(literal_type(value.value), profile.literal_labels)
+    if isinstance(value, m.Unary) and isinstance(value.operand, m.Literal):
+        return value_type(resolver, value.operand)
     if isinstance(value, m.Sequence) and value.kind in profile.sequence_kinds:
         label, cat = profile.sequence_kinds[value.kind]
         return PinType(label, cat)

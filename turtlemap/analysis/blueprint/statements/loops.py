@@ -8,7 +8,6 @@ from turtlemap.analysis.blueprint.statements.bindings import Bindings
 from turtlemap.analysis.blueprint.statements.context import BuildContext
 from turtlemap.analysis.blueprint.text import LABEL_LIMIT, shorten
 from turtlemap.analysis.blueprint.values import BOOL, Value
-from turtlemap.analysis.types import UNKNOWN
 
 FIRST_SET_BY_LOOP = "first set by the loop"
 
@@ -36,9 +35,12 @@ class Loops:
             "async for" if statement.is_async else None,
         )
         self.context.graph.connect(node, "items", items)
-        element = self.context.lookups.element(items) if len(targets) == 1 else UNKNOWN
         outputs = [
-            self.context.graph.output(node, self.bindings.target_label(target), element)
+            self.context.graph.output(
+                node,
+                self.bindings.target_label(target),
+                self.context.facts.type_of(target),
+            )
             for target in targets
         ]
         self.context.flow.step(node)

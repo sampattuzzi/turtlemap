@@ -4,7 +4,10 @@ from typing import Any
 
 from turtlemap.analysis.blueprint.canvas import MAX_NODES
 from turtlemap.analysis.blueprint.builder import build_function_graph
+from turtlemap.analysis.resolution.declarations import Declarations
+from turtlemap.analysis.resolution.resolver import resolve_function
 from turtlemap.analysis.types import TypeSystem
+from turtlemap.analysis.workspace.parsed import ParsedFunction, ParsedModule
 from turtlemap.analysis.workspace.workspace import Workspace
 
 REALISTIC_MODULE = """
@@ -132,6 +135,13 @@ def make_workspace(
     return workspace, TypeSystem(workspace)
 
 
+def make_function_graph(
+    types: TypeSystem, module: ParsedModule, function: ParsedFunction
+) -> dict[str, Any]:
+    facts = resolve_function(Declarations(types), module, function)
+    return build_function_graph(facts, module, function)
+
+
 def make_graph(
     tmp_path: Path, source: str, function: str, *, others: dict[str, str] | None = None
 ) -> dict[str, Any]:
@@ -140,7 +150,7 @@ def make_graph(
     )
     module = workspace.module("pkg/main.py")
     assert module is not None
-    graph = build_function_graph(types, module, module.functions[function])
+    graph = make_function_graph(types, module, module.functions[function])
     expect_well_formed(graph)
     return graph
 
@@ -845,7 +855,7 @@ def test_builds_well_formed_graphs_for_every_function_of_a_realistic_module(
         module = workspace.module(path)
         assert module is not None
         for function in module.functions.values():
-            graph = build_function_graph(types, module, function)
+            graph = make_function_graph(types, module, function)
             expect_well_formed(graph)
             assert not any(
                 "Not drawn" in node.get("note", "") for node in graph["nodes"]

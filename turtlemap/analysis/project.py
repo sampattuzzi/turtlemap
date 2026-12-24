@@ -8,6 +8,7 @@ from typing import Any
 from turtlemap.analysis.dependencies import DependencyCollector, edge_table
 from turtlemap.analysis.blueprint.builder import build_function_graph
 from turtlemap.analysis.resolution.declarations import Declarations
+from turtlemap.analysis.resolution.resolver import resolve_function
 from turtlemap.analysis.outline import function_code, module_outline
 from turtlemap.analysis.symbols import module_summary
 from turtlemap.analysis.types import TypeSystem
@@ -160,7 +161,8 @@ class Project:
             return None
         function = module.functions[qual]
         with self._lock:
-            graph = build_function_graph(self.types, module, function)
+            facts = resolve_function(self.declarations, module, function)
+            graph = build_function_graph(facts, module, function)
         return {
             "path": path,
             "qual": qual,

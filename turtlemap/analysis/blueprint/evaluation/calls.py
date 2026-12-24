@@ -1,17 +1,17 @@
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint import syntax
 from turtlemap.analysis.blueprint.callees import Callee, Callees
 from turtlemap.analysis.blueprint.syntax import Form
 from turtlemap.analysis.blueprint.canvas import Flow, GraphNode
-from turtlemap.analysis.blueprint.lookups import TypeLookups
 from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.text import pin_name, short_name
 from turtlemap.analysis.blueprint.values import Signature, Value
+from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis.types import UNKNOWN, PinType
-from turtlemap.analysis.workspace.parsed import SymbolRef
+from turtlemap.analysis.workspace.parsed import ParsedModule
 
 
 @dataclass(frozen=True)
@@ -24,28 +24,27 @@ class Argument:
 class Calls:
     def __init__(
         self,
-        lookups: TypeLookups,
+        facts: Facts,
+        module: ParsedModule,
         callees: Callees,
         scope: Scope,
         flow: Flow,
-        owner: SymbolRef | None,
         evaluate: Callable[[m.Expr], Value],
     ) -> None:
-        self._lookups = lookups
+        self._facts = facts
         self._callees = callees
         self._scope = scope
         self._flow = flow
         self._graph = flow.graph
-        self._owner = owner
         self._evaluate = evaluate
-        self._profile = lookups.profile
-        self._language = lookups.module.language
+        self._profile = module.language.profile
+        self._language = module.language
 
     def value(self, call: m.Call, *, exec_candidate: bool, out_name: str) -> Value:
         if self._callees.is_super_call(call) and not self._scope.is_local(
             self._profile.super_name
         ):
-            return self._super_value()
+            return Value(self._facts.type_of(call), literal="super()")
         return self.call(call, exec_candidate=exec_candidate, out_names=(out_name,))[0]
 
     def awaited(
@@ -90,9 +89,6 @@ class Calls:
             node.notes.append("awaits")
         elif callee.is_async:
             node.notes.append("not awaited")
-            callee = replace(
-                callee, result=PinType(self._profile.awaitable_label, "any")
-            )
         if callee.receiver is not None:
             self._graph.connect(
                 node,
@@ -138,19 +134,19 @@ class Calls:
                 value = self._scope.value_of(function.id, call.line)
                 signature = self._signature_of(value)
                 if signature is not None:
-                    return self._callees.closure(function.id, value, signature)
-                return self._callees.local(function.id, value)
-            return self._callees.global_callee(function.id, call.line)
+                    return self._callees.closure(call, function.id, value, signature)
+                return self._callees.local(call, function.id, value)
+            return self._callees.global_callee(call, function.id)
         if isinstance(function, m.Member):
             dotted = m.dotted_name(function)
             if dotted is not None and not self._scope.is_local(dotted.split(".")[0]):
-                return self._callees.global_callee(dotted, call.line)
-            return self._callees.method(function, self._receiver(function))
+                return self._callees.global_callee(call, dotted)
+            return self._callees.method(call, function, self._receiver(function))
         receiver = self._evaluate(function)
         signature = self._signature_of(receiver)
         if signature is not None:
             return self._callees.closure(
-                self._language.text(function), receiver, signature
+                call, self._language.text(function), receiver, signature
             )
         return Callee(
             "ext",
@@ -182,29 +178,6 @@ class Calls:
 
     def _signature_of(self, value: Value) -> Signature | None:
         return self._graph.signatures.get(value.node) if value.node else None
-
-    def call_is_pure(self, call: m.Call) -> bool:
-        function = call.func
-        if isinstance(function, m.Name):
-            if function.id in self._scope.local_functions:
-                return False
-            if self._scope.is_local(function.id):
-                return self._is_class_value(function.id)
-            return self._callees.is_pure_global(function.id)
-        if isinstance(function, m.Member):
-            dotted = m.dotted_name(function)
-            if dotted is not None and not self._scope.is_local(dotted.split(".")[0]):
-                return self._callees.is_pure_global(dotted)
-            return function.attr in self._profile.pure_methods
-        return False
-
-    def _is_class_value(self, name: str) -> bool:
-        binding = self._scope.env.get(name)
-        return (
-            isinstance(binding, Value)
-            and binding.type.cat == "class"
-            and binding.type.ref is not None
-        )
 
     def _outputs(
         self, node: GraphNode, callee: Callee, out_names: Sequence[str]
@@ -243,19 +216,6 @@ class Calls:
             value,
             declared if declared is not None and declared.cat != "any" else value.type,
         )
-
-    def _super_value(self) -> Value:
-        owner = self._owner
-        if owner is not None:
-            for _, base in self._lookups.workspace.base_classes(owner):
-                if (
-                    isinstance(base, SymbolRef)
-                    and self._lookups.workspace.parsed_class(base) is not None
-                ):
-                    return Value(
-                        self._lookups.system.class_type(base), literal="super()"
-                    )
-        return Value(UNKNOWN, literal="super()")
 
 
 def _argument_name(argument: m.Expr, index: int) -> str:

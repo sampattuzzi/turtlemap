@@ -60,8 +60,7 @@ class Bindings:
         if statement.annotation is not None:
             value = replace(
                 value,
-                type=self.context.lookups.annotation(statement.annotation),
-                annotation=(statement.annotation, self.context.module),
+                type=self.context.facts.type_of(statement.annotation),
             )
         for target in targets:
             self.bind(target, value, statement.line)
@@ -120,7 +119,7 @@ class Bindings:
             node.form = Form("store")
             self.context.graph.connect(node, "value", value)
             self.context.flow.step(node)
-            value = self.context.graph.output(node, name, value.type, value.annotation)
+            value = self.context.graph.output(node, name, value.type)
         scope.bind(name, value)
 
     def declare(
@@ -198,9 +197,7 @@ class Bindings:
             self.context.graph.connect(node, target.id, current)
             self.context.graph.connect(node, "value", value)
             self.context.flow.step(node)
-            result = self.context.graph.output(
-                node, target.id, current.type, current.annotation
-            )
+            result = self.context.graph.output(node, target.id, current.type)
             self.context.scope.bind(target.id, result)
             return result
         base = target.value if isinstance(target, (m.Member, m.Subscript)) else target

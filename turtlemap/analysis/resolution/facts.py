@@ -4,6 +4,7 @@ from turtlemap.analysis import model as m
 from turtlemap.analysis.kinds import Kinds, joined, main_type
 from turtlemap.analysis.resolution.declarations import ConstantRef
 from turtlemap.analysis.resolution.names import GlobalNames
+from turtlemap.analysis.resolution.shapes import CallShape, shape_of
 from turtlemap.analysis.type_parameters import FoundParameter
 from turtlemap.analysis.types import PinType
 from turtlemap.analysis.workspace.parsed import Resolved, SymbolRef
@@ -40,6 +41,9 @@ class Facts:
 
     def type_of(self, node: m.Node) -> PinType:
         return main_type(self.kinds_of(node))
+
+    def shape_of(self, ref: SymbolRef, *, bound: bool = False) -> CallShape:
+        return shape_of(self.names.declarations, ref, bound=bound)
 
     def callee(self, call: m.Call) -> Resolved | None:
         return self._callees.get(call)

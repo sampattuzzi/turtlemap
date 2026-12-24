@@ -1,8 +1,6 @@
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
-from turtlemap.analysis import model as m
 from turtlemap.analysis.types import PinType
-from turtlemap.analysis.workspace.parsed import ParsedModule
 
 BOOL = PinType("bool", "bool")
 
@@ -46,26 +44,14 @@ class Value:
     node: str | None = None
     pin: str | None = None
     literal: str | None = None
-    annotation: tuple[m.TypeExpr, ParsedModule] | None = field(
-        default=None, compare=False
-    )
     reference: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
 class Signature:
     parameters: tuple[str, ...]
-    result: PinType
     is_async: bool
     anonymous: bool
 
 
 Environment = dict[str, Value]
-
-
-def select_type(when_true: Value, when_false: Value) -> PinType:
-    if when_true.type.cat == "none" and when_false.type.cat not in ("none", "any"):
-        return replace(when_false.type, opt=True)
-    if when_false.type.cat == "none" and when_true.type.cat not in ("none", "any"):
-        return replace(when_true.type, opt=True)
-    return when_true.type if when_true.type.cat != "any" else when_false.type

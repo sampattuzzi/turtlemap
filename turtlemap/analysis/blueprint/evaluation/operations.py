@@ -2,11 +2,10 @@ from collections.abc import Callable, Sequence
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.canvas import Graph
-from turtlemap.analysis.blueprint.lookups import TypeLookups
 from turtlemap.analysis.blueprint.syntax import Form, infix
 from turtlemap.analysis.blueprint.text import pin_name
-from turtlemap.analysis.blueprint.values import BOOL, Value
-from turtlemap.analysis.types import UNKNOWN, PinType
+from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.blueprint.values import Value
 
 _LOGICAL: dict[str, str] = {"and": "AND", "or": "OR", "??": "??"}
 
@@ -32,55 +31,41 @@ _COMPARISONS: dict[str, str] = {
 class Operations:
     def __init__(
         self,
-        lookups: TypeLookups,
+        facts: Facts,
         graph: Graph,
         evaluate: Callable[[m.Expr], Value],
         text: Callable[[m.Node], str],
     ) -> None:
-        self._lookups = lookups
+        self._facts = facts
         self._graph = graph
         self._evaluate = evaluate
         self._text = text
 
     def logical(self, expression: m.Logical) -> Value:
         values = [self._evaluate(value) for value in expression.values]
-        result = (
-            BOOL
-            if all(value.type.cat == "bool" for value in values)
-            else values[0].type
-        )
         return self._operation(
             _LOGICAL.get(expression.op, expression.op),
-            expression.line,
+            expression,
             _lettered(values),
-            result,
             infix(expression.op),
         )
 
     def binary(self, expression: m.Binary) -> Value:
         left = self._evaluate(expression.left)
         right = self._evaluate(expression.right)
-        result = (
-            left.type
-            if left.type.cat != "any" and left.type.cat == right.type.cat
-            else (left.type if left.type.cat == "str" else UNKNOWN)
-        )
         return self._operation(
             expression.op,
-            expression.line,
+            expression,
             [("a", left), ("b", right)],
-            result,
             infix(expression.op),
         )
 
     def unary(self, expression: m.Unary) -> Value:
         operand = self._evaluate(expression.operand)
-        result = BOOL if expression.op == "not" else operand.type
         return self._operation(
             _UNARY.get(expression.op, expression.op),
-            expression.line,
+            expression,
             [("value", operand)],
-            result,
             Form("prefix", expression.op),
         )
 
@@ -93,7 +78,7 @@ class Operations:
             title = "is None" if expression.ops[0] == "is" else "is not None"
             left = self._evaluate(expression.left)
             return self._operation(
-                title, expression.line, [("value", left)], BOOL, Form("suffix", title)
+                title, expression, [("value", left)], Form("suffix", title)
             )
         operands = [
             self._evaluate(expression.left),
@@ -101,37 +86,32 @@ class Operations:
         ]
         return self._operation(
             _comparison_title(expression.ops),
-            expression.line,
+            expression,
             _lettered(operands),
-            BOOL,
             infix(*expression.ops),
         )
 
     def subscript(self, expression: m.Subscript) -> Value:
         container = self._evaluate(expression.value)
         container_name = pin_name(expression.value)
-        result = self._lookups.item(container, expression.index)
         key = expression.index
         if isinstance(key, m.Slice):
             inputs = [(container_name, container), *self._slice_parts(key)]
-            result = container.type if result is UNKNOWN else result
             return self._operation(
-                f"[{self._text(key)}]", expression.line, inputs, result, Form("slice")
+                f"[{self._text(key)}]", expression, inputs, Form("slice")
             )
         key_value = self._evaluate(key)
         if key_value.literal is not None and len(key_value.literal) <= 20:
             return self._operation(
                 f"[{key_value.literal}]",
-                expression.line,
+                expression,
                 [(container_name, container)],
-                result,
                 Form("index", f"[{key_value.literal}]"),
             )
         return self._operation(
             "[ ]",
-            expression.line,
+            expression,
             [(container_name, container), ("key", key_value)],
-            result,
             Form("index"),
         )
 
@@ -144,16 +124,15 @@ class Operations:
     def _operation(
         self,
         title: str,
-        line: int,
+        expression: m.Expr,
         inputs: Sequence[tuple[str, Value]],
-        result: PinType,
         form: Form,
     ) -> Value:
-        node = self._graph.add("op", title, line)
+        node = self._graph.add("op", title, expression.line)
         node.form = form
         for name, value in inputs:
             self._graph.connect(node, name, value)
-        return self._graph.output(node, "", result)
+        return self._graph.output(node, "", self._facts.type_of(expression))
 
 
 def _comparison_title(ops: Sequence[str]) -> str:

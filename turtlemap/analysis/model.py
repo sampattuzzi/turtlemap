@@ -462,7 +462,10 @@ def bound_names(definition: FunctionDecl | Function) -> frozenset[str]:
                 node.function.name if isinstance(node, FunctionDef) else node.cls.name
             )
             continue
-        if isinstance(node, (Function, Comprehension)):
+        if isinstance(node, Function):
+            continue
+        if isinstance(node, Comprehension):
+            names.update(_names_kept_after(node))
             continue
         if isinstance(node, Name) and node.store:
             names.add(node.id)
@@ -472,6 +475,14 @@ def bound_names(definition: FunctionDecl | Function) -> frozenset[str]:
             names.update(node.captures)
         pending.extend(children(node))
     return frozenset(names)
+
+
+def _names_kept_after(comprehension: Comprehension) -> set[str]:
+    return {
+        node.target.id
+        for node in walk(comprehension)
+        if isinstance(node, AssignExpr) and isinstance(node.target, Name)
+    }
 
 
 def assigned_names(target: Expr) -> list[str] | None:

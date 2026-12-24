@@ -4,12 +4,13 @@ from collections.abc import Callable, Sequence
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.canvas import Graph, GraphNode
 from turtlemap.analysis.blueprint.syntax import Form
-from turtlemap.analysis.blueprint.lookups import TypeLookups
 from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.text import pin_name
 from turtlemap.analysis.blueprint.values import Value
-from turtlemap.analysis.types import UNKNOWN, PinType
-from turtlemap.analysis.workspace.parsed import ParsedModule, SymbolRef
+from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.types import PinType
+from turtlemap.analysis.workspace.parsed import SymbolRef
+from turtlemap.languages.language import Profile
 
 _BaseKey = tuple[str | None, str | None, str | None, str | None]
 
@@ -17,13 +18,15 @@ _BaseKey = tuple[str | None, str | None, str | None, str | None]
 class AttributeReads:
     def __init__(
         self,
-        lookups: TypeLookups,
+        facts: Facts,
+        profile: Profile,
         scope: Scope,
         graph: Graph,
         function: m.FunctionDecl,
         evaluate: Callable[[m.Expr], Value],
     ) -> None:
-        self._lookups = lookups
+        self._facts = facts
+        self._profile = profile
         self._scope = scope
         self._graph = graph
         self._evaluate = evaluate
@@ -33,26 +36,31 @@ class AttributeReads:
         self._fields: dict[tuple[_BaseKey, str], Value] = {}
 
     def read(self, expression: m.Member) -> Value:
-        attributes, base = _split_attribute(expression)
+        members, base = _split_attribute(expression)
+        attributes = [member.attr for member in members]
         if (
             isinstance(base, m.Name)
             and not self._scope.is_local(base.id)
-            and base.id not in self._lookups.module_variables
+            and not self._facts.names.starts_at_variable(
+                m.dotted_name(expression) or ""
+            )
         ):
             return self._scope.global_value(
                 f"{base.id}.{'.'.join(attributes)}", expression.line
             )
         current = self._evaluate(base)
         prefix = base.id if isinstance(base, m.Name) else None
+        holder: m.Expr = base
         base_name = pin_name(base)
         index = 0
         while index < len(attributes):
             end = self._group_end(prefix, attributes, index)
-            getter_at = self._first_getter(current, attributes, index, end)
+            getter_at = self._first_getter(members, index, end)
             if getter_at is not None and getter_at[0] == index:
                 current = self._getter_read(
-                    current, base_name, attributes[index], getter_at[1], expression.line
+                    current, base_name, members[index], getter_at[1]
                 )
+                holder = members[index]
                 base_name = attributes[index]
                 prefix = f"{prefix}.{base_name}" if prefix is not None else None
                 index += 1
@@ -60,12 +68,8 @@ class AttributeReads:
             if getter_at is not None:
                 end = getter_at[0] - 1
             name = ".".join(attributes[index : end + 1])
-            pin_type, annotation = self._lookups.attribute_chain(
-                current, attributes[index : end + 1]
-            )
-            current = self._break_read(
-                current, base_name, name, pin_type, annotation, expression.line
-            )
+            current = self._break_read(current, holder, base_name, name, members[end])
+            holder = members[end]
             base_name = attributes[end]
             prefix = f"{prefix}.{name}" if prefix is not None else None
             index = end + 1
@@ -87,80 +91,57 @@ class AttributeReads:
         return end
 
     def _first_getter(
-        self, current: Value, attributes: Sequence[str], start: int, end: int
+        self, members: Sequence[m.Member], start: int, end: int
     ) -> tuple[int, SymbolRef] | None:
         for position in range(start, end + 1):
-            owner = (
-                current.type
-                if position == start
-                else self._lookups.attribute_chain(current, attributes[start:position])[
-                    0
-                ]
-            )
-            getter = self._getter(owner, attributes[position])
+            getter = self._facts.getter(members[position])
             if getter is not None:
                 return position, getter
         return None
 
-    def _getter(self, owner: PinType, attribute: str) -> SymbolRef | None:
-        workspace = self._lookups.workspace
-        if owner.ref is None or workspace.parsed_class(owner.ref) is None:
-            return None
-        found = workspace.find_method(owner.ref, attribute)
-        return (
-            found if found is not None and workspace.reads_as_property(found) else None
-        )
-
     def _getter_read(
-        self, base: Value, base_name: str, attribute: str, getter: SymbolRef, line: int
+        self, base: Value, base_name: str, member: m.Member, getter: SymbolRef
     ) -> Value:
         frame = self._graph.frame_of(base)
+        attribute = member.attr
         key = (_base_key(base, frame), attribute)
         cached = self._getters.get(key)
         if cached is not None:
             return cached
         with self._graph.inside(frame):
             node = self._graph.add(
-                "method", f"{base_name}.{attribute}", line, target=getter
+                "method", f"{base_name}.{attribute}", member.line, target=getter
             )
             node.form = Form("suffix", f".{attribute}")
-        self._graph.connect(node, self._lookups.profile.instance_receiver, base)
-        value = self._graph.output(node, attribute, self._returned_by(getter))
+        self._graph.connect(node, self._profile.instance_receiver, base)
+        value = self._graph.output(node, attribute, self._facts.type_of(member))
         self._getters[key] = value
         return value
-
-    def _returned_by(self, getter: SymbolRef) -> PinType:
-        workspace = self._lookups.workspace
-        function = workspace.parsed_function(getter)
-        module = workspace.module(getter.path)
-        if function is None or module is None or function.node.returns is None:
-            return UNKNOWN
-        return self._lookups.resolver(module).annotation(function.node.returns)
 
     def _break_read(
         self,
         base: Value,
+        holder: m.Expr,
         base_name: str,
         attribute: str,
-        pin_type: PinType,
-        annotation: tuple[m.TypeExpr, ParsedModule] | None,
-        line: int,
+        member: m.Member,
     ) -> Value:
         frame = self._graph.frame_of(base)
         key = _base_key(base, frame)
         node = self._breaks.get(key)
         if node is None:
-            label = _type_name(base.type) or base_name
+            held = self._facts.type_of(holder)
+            label = _type_name(held) or base_name
             with self._graph.inside(frame):
                 node = self._graph.add(
-                    "break", f"Break {label}", line, target=base.type.ref
+                    "break", f"Break {label}", member.line, target=held.ref
                 )
                 node.form = Form("fields")
             self._graph.connect(node, base_name, base)
             self._breaks[key] = node
         read = self._fields.get((key, attribute))
         if read is None:
-            read = self._graph.output(node, attribute, pin_type, annotation)
+            read = self._graph.output(node, attribute, self._facts.type_of(member))
             self._fields[(key, attribute)] = read
         return read
 
@@ -169,13 +150,13 @@ def _base_key(base: Value, frame: str | None) -> _BaseKey:
     return (frame, base.node, base.pin, base.literal)
 
 
-def _split_attribute(expression: m.Member) -> tuple[list[str], m.Expr]:
-    attributes: list[str] = []
+def _split_attribute(expression: m.Member) -> tuple[list[m.Member], m.Expr]:
+    members: list[m.Member] = []
     current: m.Expr = expression
     while isinstance(current, m.Member):
-        attributes.insert(0, current.attr)
+        members.insert(0, current)
         current = current.value
-    return attributes, current
+    return members, current
 
 
 def _attribute_counts(definition: m.FunctionDecl) -> Counter[str]:

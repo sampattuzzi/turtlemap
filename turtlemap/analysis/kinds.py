@@ -13,6 +13,7 @@ class Kind:
     type: PinType
     annotation: Annotation | None = field(default=None, compare=False, repr=False)
     returns: "tuple[Kind, ...] | None" = field(default=None, compare=False, repr=False)
+    is_async: bool = field(default=False, compare=False, repr=False)
 
 
 Kinds = tuple[Kind, ...]

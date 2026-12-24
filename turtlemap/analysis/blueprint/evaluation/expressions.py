@@ -8,13 +8,14 @@ from turtlemap.analysis.blueprint.evaluation.calls import Calls
 from turtlemap.analysis.blueprint.canvas import Flow
 from turtlemap.analysis.blueprint.evaluation.comprehensions import Comprehensions
 from turtlemap.analysis.blueprint.evaluation.constructions import Constructions
-from turtlemap.analysis.blueprint.lookups import TypeLookups
+from turtlemap.analysis.blueprint.literals import literal_text
 from turtlemap.analysis.blueprint.evaluation.operations import Operations
 from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.syntax import Form
-from turtlemap.analysis.blueprint.values import CALLABLE, Value
+from turtlemap.analysis.blueprint.values import CALLABLE, NONE, Value
+from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis.types import UNKNOWN, PinType
-from turtlemap.analysis.workspace.parsed import SymbolRef
+from turtlemap.analysis.workspace.parsed import ParsedModule
 
 _Handler = Callable[[m.Expr], Value]
 _Expression = TypeVar("_Expression", bound=m.Expr)
@@ -31,29 +32,29 @@ class Nested(Protocol):
 class Expressions:
     def __init__(
         self,
-        lookups: TypeLookups,
+        facts: Facts,
+        module: ParsedModule,
         callees: Callees,
         scope: Scope,
         flow: Flow,
-        owner: SymbolRef | None,
         function: m.FunctionDecl,
     ) -> None:
-        self._lookups = lookups
+        self._facts = facts
         self._scope = scope
         self._flow = flow
         self._graph = flow.graph
-        self._language = lookups.module.language
-        self._profile = lookups.profile
-        self.calls = Calls(lookups, callees, scope, flow, owner, self.value)
+        self._language = module.language
+        self._profile = module.language.profile
+        self.calls = Calls(facts, module, callees, scope, flow, self.value)
         self.attributes = AttributeReads(
-            lookups, scope, flow.graph, function, self.value
+            facts, self._profile, scope, flow.graph, function, self.value
         )
-        self.operations = Operations(lookups, flow.graph, self.value, self._text)
+        self.operations = Operations(facts, flow.graph, self.value, self._text)
         self.constructions = Constructions(
             self._profile, flow.graph, self.value, self._text
         )
         self.comprehensions = Comprehensions(
-            lookups, scope, flow, self.value, self._text
+            facts, self._profile, scope, flow, self.value, self._text
         )
         self._handlers = self._expression_handlers()
         self.nested: Nested | None = None
@@ -76,9 +77,9 @@ class Expressions:
     def _computed(
         self, expression: m.Expr, *, exec_candidate: bool, out_name: str
     ) -> Value:
-        literal = self._lookups.literal(expression)
+        literal = literal_text(expression, self._language)
         if literal is not None:
-            return literal
+            return Value(self._facts.type_of(expression), literal=literal)
         if isinstance(expression, m.Name):
             return self._scope.value_of(expression.id, expression.line)
         if isinstance(expression, m.Call):
@@ -108,7 +109,7 @@ class Expressions:
             self._graph.connect(node, "value", value)
         self._flow.step(node)
         if discard:
-            return self._lookups.none_literal()
+            return Value(NONE, literal=self._profile.none_text)
         return self._graph.output(node, "sent", UNKNOWN)
 
     def _expression_handlers(self) -> dict[type[m.Expr], _Handler]:
@@ -139,6 +140,7 @@ class Expressions:
             condition,
             self.value(expression.body),
             self.value(expression.orelse),
+            self._facts.type_of(expression),
             expression.line,
         )
 
@@ -172,7 +174,7 @@ class Expressions:
         inputs = [
             (name, self._scope.value_of(name, expression.line))
             for name in _free_names(expression)
-            if name in self._scope.env or name in self._lookups.module_variables
+            if name in self._scope.env or self._facts.names.starts_at_variable(name)
         ]
         node = self._graph.add("ext", title, expression.line, code=code)
         for name, value in inputs:

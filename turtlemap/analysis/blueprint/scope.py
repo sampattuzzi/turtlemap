@@ -4,22 +4,23 @@ from dataclasses import replace
 
 from turtlemap.analysis.blueprint.syntax import Form
 from turtlemap.analysis.blueprint.canvas import Graph, GraphNode, Pin
-from turtlemap.analysis.blueprint.lookups import TypeLookups
 from turtlemap.analysis.blueprint.values import (
     BOOL,
     CALLABLE,
     Environment,
     Value,
-    select_type,
 )
+from turtlemap.analysis.kinds import main_type
+from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.names import GlobalName
 from turtlemap.analysis.types import UNKNOWN, PinType
-from turtlemap.analysis.workspace.parsed import ExternalRef, ModuleRef, SymbolRef
+from turtlemap.analysis.workspace.parsed import SymbolRef
 
 
 class Scope:
     def __init__(
         self,
-        lookups: TypeLookups,
+        facts: Facts,
         graph: Graph,
         local_names: frozenset[str],
         *,
@@ -27,10 +28,8 @@ class Scope:
         frame: str | None = None,
         variables: frozenset[str] = frozenset(),
     ) -> None:
-        self._lookups = lookups
-        self._workspace = lookups.workspace
-        self._module = lookups.module
-        self._profile = lookups.profile
+        self._names = facts.names
+        self._module = facts.names.module
         self._graph = graph
         self.parent = parent
         self.frame = frame
@@ -107,7 +106,7 @@ class Scope:
             return False
         if self.parent is not None:
             return self.parent.is_variable(name)
-        return name in self._lookups.reassigned_globals
+        return name in self._module.reassigned_variables
 
     def owns_variable(self, name: str) -> bool:
         return name in self._variable_names
@@ -139,7 +138,7 @@ class Scope:
             f"cell:{name}",
             line,
             lambda: self._graph.add("var", name, line),
-            self._lookups.module_variable(name),
+            main_type(self._names.find(name).kinds),
             cell=True,
         )
 
@@ -190,51 +189,28 @@ class Scope:
         if self.parent is not None:
             with self._graph.inside(self.parent.frame):
                 return self.parent.global_value(dotted, line)
-        head = dotted.split(".")[0]
-        if (
-            head in self._profile.builtin_names
-            and head not in self._module.imports
-            and head not in self._module.top_level
-            and head not in self._lookups.module_variables
-        ):
-            return Value(
-                (
-                    PinType(head, "class")
-                    if head in self._profile.builtin_classes
-                    else CALLABLE
-                ),
-                literal=dotted,
-            )
-        if head in self._lookups.module_variables and "." not in dotted:
-            return self._cached_variable(
-                dotted,
-                line,
-                lambda: self._graph.add("var", dotted, line),
-                self._lookups.module_variable(head),
-            )
-        resolved = self._workspace.resolve(self._module, dotted)
-        if isinstance(resolved, SymbolRef):
-            return self._project_symbol_value(dotted, resolved, line)
-        if isinstance(resolved, ExternalRef):
-            last = dotted.rsplit(".", 1)[-1]
-            if last[:1].isupper():
-                return Value(
-                    PinType(last, "class" if not last.isupper() else "any"),
-                    literal=dotted,
-                )
-            return Value(UNKNOWN, literal=dotted)
-        if isinstance(resolved, ModuleRef):
-            return Value(UNKNOWN, literal=dotted)
+        name = self._names.find(dotted)
+        pin_type = main_type(name.kinds)
+        if name.is_builtin:
+            return Value(pin_type, literal=dotted)
+        if isinstance(name.resolved, SymbolRef):
+            return self._project_symbol_value(name, name.resolved, line)
+        if name.resolved is not None:
+            return Value(pin_type, literal=dotted)
         return self._cached_variable(
-            dotted, line, lambda: self._graph.add("var", dotted, line), UNKNOWN
+            dotted, line, lambda: self._graph.add("var", dotted, line), pin_type
         )
 
     def select(
-        self, condition: Value, when_true: Value, when_false: Value, line: int
+        self,
+        condition: Value,
+        when_true: Value,
+        when_false: Value,
+        result: PinType,
+        line: int,
     ) -> Value:
         if when_true == when_false:
             return when_true
-        result = select_type(when_true, when_false)
         node = self._graph.add("select", "Select", line)
         node.form = Form("select")
         self._graph.connect(node, "condition", condition, BOOL)
@@ -242,19 +218,17 @@ class Scope:
         self._graph.connect(node, "if false", when_false)
         return self._graph.output(node, "", result)
 
-    def _project_symbol_value(self, dotted: str, ref: SymbolRef, line: int) -> Value:
-        if self._workspace.parsed_class(ref) is not None:
-            class_type = self._lookups.system.class_type(ref)
-            if dotted.rsplit(".", 1)[-1] == ref.sym.rsplit(".", 1)[-1]:
-                return Value(replace(class_type, cat="class"), literal=dotted)
-            return Value(
-                class_type if class_type.cat == "enum" else UNKNOWN, literal=dotted
-            )
+    def _project_symbol_value(
+        self, name: GlobalName, ref: SymbolRef, line: int
+    ) -> Value:
+        pin_type = main_type(name.kinds)
+        if name.is_class:
+            return Value(pin_type, literal=name.dotted)
         return self._cached_variable(
-            dotted,
+            name.dotted,
             line,
-            lambda: self._graph.add("var", dotted, line, target=ref),
-            CALLABLE,
+            lambda: self._graph.add("var", name.dotted, line, target=ref),
+            pin_type,
         )
 
     def _cached_variable(

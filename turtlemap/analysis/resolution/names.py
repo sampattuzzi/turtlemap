@@ -19,6 +19,7 @@ class GlobalName:
     resolved: Resolved | None
     kinds: Kinds
     is_builtin: bool = False
+    is_class: bool = False
 
     @property
     def is_whole(self) -> bool:
@@ -64,7 +65,9 @@ class GlobalNames:
             )
         resolved = self.declarations.workspace.resolve(self.module, dotted)
         if isinstance(resolved, SymbolRef):
-            return GlobalName(dotted, resolved, self._symbol_kinds(dotted, resolved))
+            is_class = self.declarations.workspace.parsed_class(resolved) is not None
+            kinds = self._symbol_kinds(dotted, resolved)
+            return GlobalName(dotted, resolved, kinds, is_class=is_class)
         if isinstance(resolved, ExternalRef):
             return GlobalName(dotted, resolved, _external_kinds(dotted))
         return GlobalName(dotted, resolved, ())

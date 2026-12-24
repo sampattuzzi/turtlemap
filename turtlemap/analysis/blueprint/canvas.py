@@ -3,12 +3,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.syntax import Form, rows
 from turtlemap.analysis.blueprint.text import shorten, unused_name
 from turtlemap.analysis.blueprint.values import Signature, Value
 from turtlemap.analysis.types import PinType
-from turtlemap.analysis.workspace.parsed import ParsedModule, SymbolRef
+from turtlemap.analysis.workspace.parsed import SymbolRef
 
 MAX_NODES = 250
 
@@ -260,13 +259,12 @@ class Graph:
         node: GraphNode,
         name: str,
         pin_type: PinType,
-        annotation: tuple[m.TypeExpr, ParsedModule] | None = None,
         *,
         cell: bool = False,
     ) -> Value:
         unique = unused_name(name, {pin.name for pin in node.outs})
         node.outs.append(Pin(unique, pin_type, cell=cell))
-        return Value(pin_type, node.id, unique, annotation=annotation, reference=cell)
+        return Value(pin_type, node.id, unique, reference=cell)
 
     def named(self, value: Value, name: str) -> Value:
         if not name or value.node is None or value.pin != "":

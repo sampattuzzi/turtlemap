@@ -143,7 +143,7 @@ class ControlFlow:
         for handler, label in zip(statement.handlers, labels):
             self.context.scope.restore(dict(saved))
             if handler.name:
-                caught = self.context.lookups.exception(handler.type)
+                caught = self.context.facts.type_of(handler)
                 self.context.scope.bind(
                     handler.name, self.context.graph.output(node, handler.name, caught)
                 )

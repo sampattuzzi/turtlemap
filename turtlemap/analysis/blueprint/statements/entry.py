@@ -1,8 +1,3 @@
-from dataclasses import replace
-from turtlemap.analysis.types import (
-    UNKNOWN,
-    PinType,
-)
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.canvas import (
     GraphNode,
@@ -25,100 +20,40 @@ class EntryNode:
 
     def bind_parameters(self, node: GraphNode) -> None:
         function = self.context.function.node
-        positional = [
-            parameter
-            for parameter in function.params
-            if parameter.kind in ("positional_only", "positional")
-        ]
-        for index, parameter in enumerate(positional):
-            self._bind_parameter(
-                node,
-                parameter.name,
-                parameter.name,
-                self._parameter_type(parameter, index),
-            )
         profile = self.context.profile
-        self._bind_spread(
-            node, function, "variadic", profile.spread_prefix, profile.variadic_label
-        )
+        for parameter in function.params:
+            if parameter.kind in ("positional_only", "positional"):
+                self._bind_parameter(node, parameter, parameter.name)
+        self._bind_spread(node, function, "variadic", profile.spread_prefix)
         for parameter in function.params:
             if parameter.kind == "keyword_only":
-                self._bind_parameter(
-                    node,
-                    parameter.name,
-                    parameter.name,
-                    self._parameter_type(parameter, -1),
-                )
+                self._bind_parameter(node, parameter, parameter.name)
         self._bind_spread(
-            node,
-            function,
-            "variadic_keyword",
-            profile.mapping_spread_prefix,
-            profile.keywords_label,
+            node, function, "variadic_keyword", profile.mapping_spread_prefix
         )
 
     def _bind_receiver(self, node: GraphNode, function: m.FunctionDecl) -> None:
-        owner = self.context.owner_ref()
-        if function.implicit_receiver is None or owner is None:
+        receiver = function.implicit_receiver
+        if receiver is None or self.context.function.class_qualname is None:
             return
         self.context.scope.bind(
-            function.implicit_receiver,
+            receiver,
             self.context.graph.output(
-                node,
-                function.implicit_receiver,
-                self.context.types.class_type(owner),
+                node, receiver, self.context.facts.type_of(function)
             ),
         )
 
     def _bind_spread(
-        self,
-        node: GraphNode,
-        function: m.FunctionDecl,
-        kind: str,
-        prefix: str,
-        label: str,
+        self, node: GraphNode, function: m.FunctionDecl, kind: str, prefix: str
     ) -> None:
-        category = "list" if kind == "variadic" else "map"
         for parameter in function.params:
             if parameter.kind == kind:
-                inner = self.context.lookups.annotation(parameter.annotation)
-                self._bind_parameter(
-                    node,
-                    parameter.name,
-                    f"{prefix}{parameter.name}",
-                    PinType(label.format(inner.label), category),
-                )
+                self._bind_parameter(node, parameter, f"{prefix}{parameter.name}")
 
     def _bind_parameter(
-        self, node: GraphNode, name: str, pin: str, pin_type: PinType
+        self, node: GraphNode, parameter: m.Parameter, pin: str
     ) -> None:
-        annotation = self.context.parameter_annotations.get(name)
+        pin_type = self.context.facts.type_of(parameter)
         self.context.scope.bind(
-            name,
-            self.context.graph.output(
-                node,
-                pin,
-                pin_type,
-                (annotation, self.context.module) if annotation is not None else None,
-            ),
+            parameter.name, self.context.graph.output(node, pin, pin_type)
         )
-
-    def _parameter_type(self, parameter: m.Parameter, index: int) -> PinType:
-        owner = self.context.owner_ref()
-        function = self.context.function.node
-        if (
-            index == 0
-            and self.context.frame is None
-            and owner is not None
-            and parameter.annotation is None
-            and function.implicit_receiver is None
-        ):
-            if function.binding == "static":
-                return UNKNOWN
-            owner_type = self.context.types.class_type(owner)
-            if function.binding == "class":
-                return replace(
-                    owner_type, cat="class", label=f"type[{owner_type.label}]"
-                )
-            return owner_type
-        return self.context.lookups.annotation(parameter.annotation)

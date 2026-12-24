@@ -1,9 +1,6 @@
 from collections.abc import Callable, Sequence
 from typing import Any, TypeVar
-from turtlemap.analysis.types import (
-    UNKNOWN,
-    TypeSystem,
-)
+from turtlemap.analysis.resolution.facts import Facts
 from turtlemap.analysis import model as m
 from turtlemap.analysis.workspace.parsed import ParsedFunction, ParsedModule
 from turtlemap.analysis.blueprint.values import Value
@@ -24,9 +21,9 @@ _Statement = TypeVar("_Statement", bound=m.Stmt)
 
 
 def build_function_graph(
-    types: TypeSystem, module: ParsedModule, function: ParsedFunction
+    facts: Facts, module: ParsedModule, function: ParsedFunction
 ) -> dict[str, Any]:
-    return _FunctionGraphBuilder(BuildContext(types, module, function)).build()
+    return _FunctionGraphBuilder(BuildContext(facts, module, function)).build()
 
 
 class _FunctionGraphBuilder:
@@ -156,7 +153,7 @@ class _FunctionGraphBuilder:
         for item, context in zip(statement.items, contexts):
             self.context.graph.connect(node, "context", context)
             if item.target is not None:
-                entered = context.type if isinstance(item.target, m.Name) else UNKNOWN
+                entered = self.context.facts.type_of(item.target)
                 bindings.append(
                     (
                         item.target,
