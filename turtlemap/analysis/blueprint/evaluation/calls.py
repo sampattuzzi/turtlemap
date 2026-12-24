@@ -84,6 +84,7 @@ class Calls:
             external=callee.external,
             note=callee.note,
         )
+        node.runs = callee.runs
         node.form = self._form(call, callee, awaited=awaited)
         if awaited:
             node.notes.append("awaits")

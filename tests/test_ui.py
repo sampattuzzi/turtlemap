@@ -58,6 +58,19 @@ SHOP = {
         def summary(order: Order) -> str:
             return str(order.cost())
     """,
+    "shop/desk.py": """
+        from shop.orders import Order
+        from shop.pricing import Price
+
+
+        def take_order(price: Price) -> Order:
+            return Order(price)
+
+
+        def quote(chosen: Price) -> int:
+            order = take_order(chosen)
+            return order.cost()
+    """,
     "notes/text.py": """
         def shout(words: str) -> str:
             return words.upper()
@@ -79,6 +92,7 @@ SHOP = {
 PRICING = "mod:shop/pricing.py"
 ORDERS = "mod:shop/orders.py"
 REPORT = "mod:shop/report.py"
+DESK = "mod:shop/desk.py"
 NOTES = "mod:notes/text.py"
 ORDER = "cls:shop/orders.py:Order"
 SHOP_FOLDER = "pkg:shop"
@@ -382,6 +396,89 @@ def test_folds_made_in_the_tree_during_a_blueprint_show_on_the_map_afterwards(
     expect(map_box(page, "cls:shop/pricing.py:Price")).to_have_count(1)
 
 
+def test_opening_the_call_that_passes_a_parameter_unfolds_the_function_there(
+    page: Page,
+) -> None:
+    make_blueprint(page, DESK, "fn:shop/desk.py:take_order")
+    call_site(page, "price").click()
+
+    expect_unfolded_in(page, "take_order", caller="quote")
+    expect(arrived_at(page)).to_have_text("chosen")
+
+
+def test_opening_the_call_a_return_goes_to_marks_the_result(page: Page) -> None:
+    make_blueprint(page, DESK, "fn:shop/desk.py:take_order")
+    page.locator(".scene .node.k-return .call-site").click()
+
+    expect_unfolded_in(page, "take_order", caller="quote")
+    expect(arrived_at(page)).to_have_attribute("data-pin", "out:order")
+
+
+def test_opening_the_call_to_a_constructor_goes_to_where_the_class_is_made(
+    page: Page,
+) -> None:
+    make_constructor_blueprint(page)
+    call_site(page, "price").click()
+
+    expect_unfolded_in(page, "Order.__init__", caller="take_order")
+    expect(arrived_at(page)).to_have_text("price")
+
+
+def test_following_calls_outwards_keeps_the_functions_inside_unfolded(
+    page: Page,
+) -> None:
+    make_constructor_blueprint(page)
+    call_site(page, "price").click()
+    expect_unfolded_in(page, "Order.__init__", caller="take_order")
+    page.locator(".scene .node.k-entry").first.locator(".call-site").last.click()
+
+    expect_unfolded_in(page, "take_order", caller="quote")
+    expect(page.locator(".embed .embed")).to_contain_text("Order.__init__")
+
+
+def test_going_back_from_a_call_site_returns_to_the_function_inside_it(
+    page: Page,
+) -> None:
+    make_blueprint(page, DESK, "fn:shop/desk.py:take_order")
+    call_site(page, "price").click()
+    expect_unfolded_in(page, "take_order", caller="quote")
+    page.locator('button[title="Back (Alt+←)"]').click()
+
+    expect_blueprint_of(page, "take_order")
+
+
+def test_opening_the_call_from_an_unfolded_function_stays_in_the_caller(
+    page: Page,
+) -> None:
+    make_blueprint(page, DESK, "fn:shop/desk.py:quote")
+    blueprint_node(page, "take_order").locator("[data-unfold]").click()
+    page.locator('.embed [data-call-site="price"]').click()
+
+    expect(page.locator(".crumbs .here")).to_have_text("quote")
+    expect(arrived_at(page)).to_have_text("chosen")
+
+
+def test_a_function_called_from_several_places_lists_each_call(page: Page) -> None:
+    make_blueprint(page, ORDERS, "m:shop/orders.py:Order.cost", inside=ORDER)
+    call_site(page, "").click()
+
+    rows = page.locator(".call-sites .call-row")
+    expect(rows).to_have_text(["quoteshop/desk.py:11", "summaryshop/report.py:5"])
+    rows.last.click()
+    expect_unfolded_in(page, "Order.cost", caller="summary")
+
+
+def test_a_function_nothing_calls_says_no_caller_was_found(page: Page) -> None:
+    make_blueprint(page, NOTES, "fn:notes/text.py:shout")
+    call_site(page, "words").click()
+
+    expect(page.locator(".call-sites")).to_contain_text("No caller found")
+
+
+def make_constructor_blueprint(page: Page) -> None:
+    make_blueprint(page, ORDERS, "m:shop/orders.py:Order.__init__", inside=ORDER)
+
+
 def make_files(root: Path, files: dict[str, str]) -> Path:
     for relative, source in files.items():
         target = root / relative
@@ -390,8 +487,12 @@ def make_files(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
-def make_blueprint(page: Page, module: str, function: str) -> None:
+def make_blueprint(
+    page: Page, module: str, function: str, inside: str | None = None
+) -> None:
     tree_row(page, module).locator(".chev").click()
+    if inside is not None:
+        tree_row(page, inside).locator(".chev").click()
     tree_row(page, function).locator(".tree-item").click()
     expect(page.locator(".scene .node").first).to_be_visible()
 
@@ -424,6 +525,14 @@ def pane_link(page: Page, node: str) -> Locator:
 
 def blueprint_node(page: Page, title: str) -> Locator:
     return page.locator(f'.scene .node[title$=": {title}"]').first
+
+
+def call_site(page: Page, parameter: str) -> Locator:
+    return page.locator(f'.scene .node.k-entry [data-call-site="{parameter}"]').first
+
+
+def arrived_at(page: Page) -> Locator:
+    return page.locator(".scene .arrived")
 
 
 def point_at_ribbon(page: Page, link: str) -> None:
@@ -466,6 +575,11 @@ def expect_connection_in_pane(page: Page, start: str, end: str, symbol: str) -> 
     expect(title).to_contain_text(start)
     expect(title).to_contain_text(end)
     expect(page.locator(".explain .link-atoms").first).to_contain_text(symbol)
+
+
+def expect_unfolded_in(page: Page, function: str, caller: str) -> None:
+    expect(page.locator(".crumbs .here")).to_have_text(caller)
+    expect(page.locator(".scene .embed-label").first).to_contain_text(function)
 
 
 def expect_blueprint_of(page: Page, function: str) -> None:

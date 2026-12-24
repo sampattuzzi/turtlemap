@@ -238,6 +238,7 @@ class CodeDependencies:
         self.local_types: dict[str, PinType] = {}
         self.locals: frozenset[str] = frozenset()
         self._called: set[int] = set()
+        self._own_class_name: str | None = None
 
     def collect_constant(self, statement: m.Assign) -> None:
         if statement.annotation is not None:
@@ -272,6 +273,8 @@ class CodeDependencies:
             self.local_types[regular[0].name] = self.resolver.system.class_type(
                 self.owner
             )
+            if node.binding == "class":
+                self._own_class_name = regular[0].name
         if self.owner is not None and node.implicit_receiver is not None:
             self.local_types[node.implicit_receiver] = self.resolver.system.class_type(
                 self.owner
@@ -353,10 +356,17 @@ class CodeDependencies:
             return
         kind = "creates" if target.startswith("cls:") else "calls"
         self.collector.link(self.source, target, kind)
+        if kind == "creates" and isinstance(resolved, SymbolRef):
+            constructor = self.collector.types.workspace.find_constructor(resolved)
+            self.collector.link(
+                self.source, self.collector.node_id(constructor), "creates"
+            )
 
     def _callee(self, func: m.Expr) -> Resolved | None:
         workspace = self.collector.types.workspace
         if isinstance(func, m.Name):
+            if func.id == self._own_class_name:
+                return self.owner
             if func.id in self.local_types or func.id in self.locals:
                 return None
             return workspace.resolve(self.module, func.id)

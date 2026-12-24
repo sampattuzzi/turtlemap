@@ -227,6 +227,12 @@ class Workspace:
                     return found
         return None
 
+    def find_constructor(self, ref: SymbolRef) -> SymbolRef | None:
+        module = self.module(ref.path)
+        if module is None:
+            return None
+        return self.find_method(ref, module.language.profile.constructor_name)
+
     def reads_as_property(self, ref: SymbolRef) -> bool:
         function = self.parsed_function(ref)
         module = self.module(ref.path)

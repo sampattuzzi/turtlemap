@@ -1,5 +1,6 @@
 import { framedLayout } from './frames.js';
 import { Scene, plain } from '../canvas/scene.js';
+import { calledRef } from '../core/callers.js';
 import { DIFF, FUNCTIONS, fnKey, lookup } from '../core/data.js';
 import { el } from '../core/dom.js';
 import { codePainter } from '../core/highlight.js';
@@ -20,7 +21,12 @@ function freshGraph(fnSym) {
   }
   const exec = [];
   for (const e of graph.exec || []) { const from = byId.get(e.from), to = byId.get(e.to); if (from && to) exec.push({ from, fp: e.fp, to, diff: e.diff }); }
+  for (const n of nodes) n.leaves = n.kind === 'entry' || (n.kind === 'return' && !insideClosure(n, byId));
   return { nodes, edges, exec };
+}
+function insideClosure(n, byId) {
+  for (let around = byId.get(n.parent); around; around = byId.get(around.parent)) if (around.kind === 'closure') return true;
+  return false;
 }
 export function shapeSVG(tp, connected = true, cell = false) {
   if (!tp) return `<svg viewBox="0 0 12 12"><path d="M1.5 1.5h5l4 4.5-4 4.5h-5z" style="fill:${connected ? 'var(--exec)' : 'none'};stroke:var(--exec)" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
@@ -147,7 +153,7 @@ function nodeEl(n, ctx, sources, connectedOuts, path) {
   if (runs) box.append(execBar(n));
   if (n.code) box.append(codeBlockEl([n.code], n.ins, path));
   const paint = codePainter(null, path);
-  const rows = el('div', { class: 'syn-rows' }, syntaxOf(n).map((row) => syntaxRow(row, n, sources, connectedOuts, paint)));
+  const rows = el('div', { class: 'syn-rows' }, syntaxOf(n).map((row, i) => syntaxRow(row, n, sources, connectedOuts, paint, callSiteButton(row, i, n, ctx))));
   const extras = [diffBadge(state), openButton(n, ctx)].filter(Boolean);
   if (extras.length) rows.firstChild.querySelector(':scope > .grow').after(...extras);
   box.append(rows);
@@ -155,11 +161,16 @@ function nodeEl(n, ctx, sources, connectedOuts, path) {
   box.append(el('div', { class: 'embed-slot' }));
   return wrap;
 }
-const OPENABLE_KINDS = ['call', 'method', 'ext', 'var'];
+const OPENABLE_KINDS = ['call', 'method', 'ext', 'var', 'make'];
 function openButton(n, ctx) {
-  const target = n.target && lookup(n.target);
+  const target = lookup(calledRef(n));
   const openable = target && target.kind === 'function' && OPENABLE_KINDS.includes(n.kind);
   return openable && ctx.openButton ? ctx.openButton(n) : null;
+}
+function callSiteButton(row, at, n, ctx) {
+  if (!n.leaves || !ctx.callSiteButton) return null;
+  const parameter = n.kind === 'entry' && row.find(([kind]) => kind === 'out');
+  return at === 0 || parameter ? ctx.callSiteButton(n, parameter ? parameter[1] : null) : null;
 }
 function execBar(n) {
   const outs = [n.execOut ? pinEl('out', 'then', '', null) : null, ...(n.execOuts || []).map((label) => pinEl('out', label, label, null, { raw: true }))];
@@ -169,7 +180,7 @@ function syntaxOf(n) {
   if (n.syntax) return n.syntax;
   return [[['text', n.title]], ...n.ins.map((p) => [['in', p.name]]), ...n.outs.map((o) => (o.name ? [['text', `→ ${o.name}`], ['out', o.name]] : [['out', '']]))];
 }
-function syntaxRow(row, n, sources, connectedOuts, paint) {
+function syntaxRow(row, n, sources, connectedOuts, paint, callSite) {
   const gutter = el('span', { class: 'syn-gutter' }), parts = [], outs = [];
   for (const [kind, value] of row) {
     if (kind === 'text') parts.push(el('span', { class: 'syn-text' }, ...paint(value, null)));
@@ -182,15 +193,15 @@ function syntaxRow(row, n, sources, connectedOuts, paint) {
       parts.push(label);
     }
   }
-  return el('div', { class: 'syn-row' }, gutter, ...parts, el('span', { class: 'grow' }), ...outs);
+  return el('div', { class: 'syn-row' }, gutter, ...parts, el('span', { class: 'grow' }), callSite, ...outs);
 }
 function syntaxInput(p, source) {
   const tip = `${p.name}: ${p.cell ? 'the variable itself, ' : ''}${p.type.label}`;
-  if (p.lit != null) return [null, el('span', { class: 'lit', title: tip, style: `color:var(--t-${p.type.cat})` }, p.lit)];
+  if (p.lit != null) return [null, el('span', { class: 'lit', 'data-argument': p.name, title: tip, style: `color:var(--t-${p.type.cat})` }, p.lit)];
   const socket = el('span', { class: `pin syn-socket${p.diff ? ` pin-${p.diff}` : ''}`, 'data-pin': `in:${p.name}`, title: tip },
     el('span', { class: 'shape', html: shapeSVG(p.type, Boolean(source), p.cell) }));
   const label = source ? source.label : p.name;
-  return [socket, label ? el('span', { class: `syn-label${source ? '' : ' unset'}`, title: tip }, label) : null];
+  return [socket, label ? el('span', { class: `syn-label${source ? '' : ' unset'}`, 'data-argument': p.name, title: tip }, label) : null];
 }
 function syntaxOutput(o, connectedOuts) {
   if (!o) return null;

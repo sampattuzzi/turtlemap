@@ -236,6 +236,7 @@ export class Explorer {
     const keep = { x: vp.x, y: vp.y, s: vp.s };
     this.scene = isNet ? buildPackageScene(this.store, this.netCtx, this.store.filter()) : buildFunctionScene(lookup(c), this.blueprints.context('root'));
     placeMapChips(this.ui.vpHost, isNet ? filterChip(() => this.filterChanged()) : null);
+    if (!isNet) this.blueprints.callSites.restoreArrival(c);
     vp.setScene(this.scene, keepView ? 'none' : 'start');
     if (keepView) { Object.assign(vp, keep); vp.apply(); }
     else if (isNet && c.focus) zoomToFocus(vp, this.scene, c.focus);

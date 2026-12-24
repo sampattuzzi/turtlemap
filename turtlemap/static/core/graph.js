@@ -52,8 +52,8 @@ export class Graph {
     const wire = (e, kind, label) => ({ from: stepId(e.from), to: stepId(e.to), kinds: new Set([kind]), labels: new Set(label ? [label] : []), kind, diff: e.diff || null });
     const edges = [...(data.graph.edges || []).map((e) => wire(e, 'data', e.fp)), ...(data.graph.exec || []).map((e) => wire(e, 'exec', e.fp))];
     for (const s of steps) {
-      const target = s.step.target ? targetId(s.step.target) : null;
-      if (target && this.nodes.has(target)) edges.push({ from: s.id, to: target, kinds: new Set(['calls']), labels: new Set(), kind: 'calls', diff: null });
+      const targets = [s.step.target, s.step.runs].filter(Boolean).map(targetId);
+      for (const target of targets) if (this.nodes.has(target)) edges.push({ from: s.id, to: target, kinds: new Set(['calls']), labels: new Set(), kind: 'calls', diff: null });
     }
     fn.body = { data, steps, edges };
     return fn.body;

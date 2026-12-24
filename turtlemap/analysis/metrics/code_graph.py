@@ -76,6 +76,10 @@ class Edge:
     def weight(self) -> float:
         return sum(KIND_WEIGHTS.get(kind, 0.0) for kind in self.kinds)
 
+    @property
+    def repeats_creation(self) -> bool:
+        return self.kinds == {"creates"} and self.target.startswith("m:")
+
 
 class CodeGraph:
     def __init__(self, overview: dict[str, Any]) -> None:

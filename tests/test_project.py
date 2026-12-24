@@ -463,6 +463,36 @@ def test_links_a_constant_to_the_code_its_value_names(
     assert ("c:tools.py:TOOLS", "fn:tools.py:hello", "uses") in found
 
 
+def test_links_code_that_makes_a_class_to_its_constructor(
+    make_project: ProjectFactory,
+) -> None:
+    found = edges(
+        make_project(
+            {
+                "tools.py": "class Tool:\n    def __init__(self, size: int) -> None:\n        self.size = size\n\n\nclass Hammer(Tool):\n    pass\n\n\ndef forge() -> Hammer:\n    return Hammer(2)\n"
+            }
+        ).overview()
+    )
+
+    assert ("fn:tools.py:forge", "cls:tools.py:Hammer", "creates") in found
+    assert ("fn:tools.py:forge", "m:tools.py:Tool.__init__", "creates") in found
+
+
+def test_links_a_classmethod_that_calls_cls_to_the_class_it_makes(
+    make_project: ProjectFactory,
+) -> None:
+    found = edges(
+        make_project(
+            {
+                "tools.py": "class Tool:\n    def __init__(self, size: int) -> None:\n        self.size = size\n\n    @classmethod\n    def small(cls) -> 'Tool':\n        return cls(1)\n"
+            }
+        ).overview()
+    )
+
+    assert ("m:tools.py:Tool.small", "cls:tools.py:Tool", "creates") in found
+    assert ("m:tools.py:Tool.small", "m:tools.py:Tool.__init__", "creates") in found
+
+
 def test_links_library_calls_to_library_names(make_project: ProjectFactory) -> None:
     assert (
         "m:src/shop/models.py:Basket.publish",

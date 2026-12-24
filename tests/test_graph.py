@@ -1076,6 +1076,30 @@ def test_makes_the_class_itself_when_a_classmethod_calls_cls(tmp_path: Path) -> 
     assert [pin["name"] for pin in make["ins"]] == ["size"]
 
 
+def test_names_the_constructor_a_class_inherits_as_what_making_it_runs(
+    tmp_path: Path,
+) -> None:
+    graph = make_graph(
+        tmp_path,
+        """
+        class Model:
+            def __init__(self, size: int) -> None:
+                self.size = size
+
+        class MassModel(Model):
+            pass
+
+        def build() -> MassModel:
+            return MassModel(1)
+    """,
+        "build",
+    )
+
+    make = the_node(graph, "Make MassModel")
+    assert make["target"]["sym"] == "MassModel"
+    assert make["runs"]["sym"] == "Model.__init__"
+
+
 def test_draws_a_nested_function_as_a_frame_around_its_body(tmp_path: Path) -> None:
     graph = make_graph(
         tmp_path,

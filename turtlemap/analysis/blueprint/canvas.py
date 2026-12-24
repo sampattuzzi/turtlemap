@@ -53,6 +53,7 @@ class GraphNode:
     ins: list[Pin] = field(default_factory=list)
     outs: list[Pin] = field(default_factory=list)
     target: SymbolRef | None = None
+    runs: SymbolRef | None = None
     external: str | None = None
     notes: list[str] = field(default_factory=list)
     code: str | None = None
@@ -84,6 +85,8 @@ class GraphNode:
         }
         if self.target is not None:
             out["target"] = self.target.to_json()
+        if self.runs is not None:
+            out["runs"] = self.runs.to_json()
         if self.external is not None:
             out["external"] = self.external
         if self.notes:

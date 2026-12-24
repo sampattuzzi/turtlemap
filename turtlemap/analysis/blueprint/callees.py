@@ -23,6 +23,7 @@ class Callee:
     pure: bool
     result: PinType = UNKNOWN
     target: SymbolRef | None = None
+    runs: SymbolRef | None = None
     external: str | None = None
     receiver: Value | None = None
     receiver_name: str = ""
@@ -113,13 +114,7 @@ class Callees:
     def constructor(self, ref: SymbolRef) -> Callee:
         name = ref.sym.rsplit(".", 1)[-1]
         result = self._lookups.system.class_type(ref)
-        owner_module = self._workspace.module(ref.path)
-        constructor = (
-            owner_module.language.profile.constructor_name
-            if owner_module is not None
-            else self._profile.constructor_name
-        )
-        initializer = self._workspace.find_method(ref, constructor)
+        initializer = self._workspace.find_constructor(ref)
         if initializer is not None:
             function = self._workspace.parsed_function(initializer)
             module = self._workspace.module(initializer.path)
@@ -133,6 +128,7 @@ class Callees:
                     pure=True,
                     result=result,
                     target=ref,
+                    runs=initializer,
                     parameters=positional,
                     vararg=vararg,
                     parameter_types=parameter_types,

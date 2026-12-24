@@ -1,4 +1,6 @@
+import { CallSites } from './callsites.js';
 import { OPEN_ICON, buildFunctionScene } from './nodes.js';
+import { calledRef } from '../core/callers.js';
 import { FUNCTIONS, fnKey, lookup } from '../core/data.js';
 import { el } from '../core/dom.js';
 import { ensureFunction, shortFile } from '../core/project.js';
@@ -6,11 +8,13 @@ export class BlueprintControls {
   constructor(explorer) {
     this.explorer = explorer;
     this.unfolding = [];
+    this.callSites = new CallSites(explorer);
   }
   context(owner) {
     const explorer = this.explorer;
     return {
       openButton: (n) => this.openButton(unfoldKey(owner, n)),
+      callSiteButton: (n, pin) => this.callSites.button(n, pin),
       activate: (ref, n, v) => { const btn = v && v.el.querySelector(':scope > .box > .syn-rows [data-unfold]'); if (btn) btn.click(); else explorer.go(ref); },
       select: (n, v, sym) => explorer.selectNode(n, v, sym),
       previewWires: (wires, scene) => explorer.previewWires(wires, scene),
@@ -18,7 +22,7 @@ export class BlueprintControls {
       frame: (scene, box) => explorer.vp.frame(scene, box),
       afterNode: (n, v) => {
         if (!n.target || n.kind === 'entry') return;
-        const embed = this.embed(unfoldKey(owner, n), n.target);
+        const embed = this.embed(unfoldKey(owner, n), calledRef(n));
         if (!embed) return;
         v.el.querySelector('.embed-slot').append(embed.el);
         v.unfolded = embed.scene;
@@ -90,6 +94,14 @@ export function nodeById(scene, sym, id) {
   gatherNodes(scene, sym, found);
   return found.find((f) => f.n.id === id) || null;
 }
+export function viewOfElement(scene, element) {
+  for (const v of scene.nodes) {
+    if (v.el === element) return { n: v.data, v, scene };
+    const inner = v.unfolded && viewOfElement(v.unfolded, element);
+    if (inner) return inner;
+  }
+  return null;
+}
 function gatherNodes(scene, sym, found) {
   for (const v of scene.nodes) {
     if (sameFunction(scene.fnSym, sym)) found.push({ n: v.data, v, scene });
@@ -97,5 +109,5 @@ function gatherNodes(scene, sym, found) {
   }
 }
 function sameFunction(a, b) { return Boolean(a && b) && a.file === b.file && a.qual === b.qual; }
-function unfoldKey(owner, n) { return `${owner}>${n.target.path}::${n.target.sym}@${n.line || ''}:${n.title}`; }
+export function unfoldKey(owner, n) { return `${owner}>${n.target.path}::${n.target.sym}@${n.line || ''}:${n.title}`; }
 function embedNote(text) { return el('div', { class: 'note', style: 'padding:30px 10px 6px' }, text); }

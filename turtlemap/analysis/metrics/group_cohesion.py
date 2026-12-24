@@ -38,6 +38,8 @@ class GroupCohesion:
         inside = self._code.subtree(node)
         for i in inside:
             for edge in self._code.outgoing.get(i, []):
+                if edge.repeats_creation:
+                    continue
                 if edge.target in inside:
                     wiring.add_internal(edge)
                 elif self._code.module_of(edge.target) is not None:

@@ -212,6 +212,21 @@ def test_one_call_is_loose_coupling(make_project: ProjectFactory) -> None:
     assert answer["b_to_a"]["edges"] == 0
 
 
+def test_making_a_class_counts_once_towards_coupling(
+    make_project: ProjectFactory,
+) -> None:
+    structure = make_structure(
+        make_project(
+            {
+                "shop/tool.py": "class Tool:\n    def __init__(self, size: int) -> None:\n        self.size = size\n",
+                "shop/forge.py": "from shop.tool import Tool\n\n\ndef forge() -> object:\n    return Tool(2)\n",
+            }
+        )
+    )
+
+    assert structure.coupling("shop/forge.py", "shop/tool.py")["score"] == 1.0
+
+
 def test_writing_another_module_s_fields_is_tight_coupling(
     make_project: ProjectFactory,
 ) -> None:

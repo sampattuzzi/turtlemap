@@ -65,7 +65,7 @@ class Coupling:
             e
             for i in sources
             for e in self._code.outgoing.get(i, [])
-            if e.target in targets
+            if e.target in targets and not e.repeats_creation
         ]
 
     def _shared_lines(self, shared: dict[str, tuple[bool, bool]]) -> list[str]:
@@ -141,6 +141,8 @@ class Coupling:
     ) -> dict[tuple[str, str], list[Edge]]:
         weights: dict[tuple[str, str], list[Edge]] = {}
         for edge in self._code.edges:
+            if edge.repeats_creation:
+                continue
             a, b = self._code.module_of(edge.source), self._code.module_of(edge.target)
             if a is None or b is None or a == b or a not in wanted or b not in wanted:
                 continue

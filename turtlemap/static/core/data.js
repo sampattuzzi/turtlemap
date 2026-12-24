@@ -40,6 +40,7 @@ function edgesByFile(table) {
   }
   return byFile;
 }
+export function linksInto(id) { return [...EDGES.values()].flat().filter((e) => e.to === id); }
 export function setDiff(diff) { DIFF = diff; }
 export function clearNetCache() { NET_CACHE = null; }
 const TEST_PATH = /(^|\/)(tests?|testing|__tests__)\/|(^|\/)test_[^/]*\.py$|_test\.py$|\.(test|spec)\.[cm]?[jt]sx?$/;

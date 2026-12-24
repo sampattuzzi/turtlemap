@@ -125,6 +125,9 @@ blueprints.
 
 - **Each value is a wire**, coloured by its type.
 - **A white line** marks where the order of steps matters.
+- **↖ on the start of a function** opens the call that passes that parameter,
+  with the function unfolded inside its caller. **↗ on a return** opens the call
+  its result goes to. If there are several calls, pick one from the list.
 - **⧉ on a call** unfolds the called function in place. **Go into** makes it
   the whole view.
 - **Hover over a wire** to see both ends and its full type in the panel
