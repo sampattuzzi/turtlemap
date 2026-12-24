@@ -1,6 +1,6 @@
 from collections.abc import Callable, Sequence
 from typing import Any, TypeVar
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis import model as m
 from turtlemap.analysis.workspace.parsed import ParsedFunction, ParsedModule
 from turtlemap.analysis.blueprint.values import Value
@@ -21,7 +21,7 @@ _Statement = TypeVar("_Statement", bound=m.Stmt)
 
 
 def build_function_graph(
-    facts: Facts, module: ParsedModule, function: ParsedFunction
+    facts: ResolvedFunction, module: ParsedModule, function: ParsedFunction
 ) -> dict[str, Any]:
     return _FunctionGraphBuilder(BuildContext(facts, module, function)).build()
 

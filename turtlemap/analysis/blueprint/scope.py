@@ -11,7 +11,7 @@ from turtlemap.analysis.blueprint.values import (
     Value,
 )
 from turtlemap.analysis.kinds import main_type
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis.resolution.names import GlobalName
 from turtlemap.analysis.types import UNKNOWN, PinType
 from turtlemap.analysis.workspace.parsed import SymbolRef
@@ -20,7 +20,7 @@ from turtlemap.analysis.workspace.parsed import SymbolRef
 class Scope:
     def __init__(
         self,
-        facts: Facts,
+        facts: ResolvedFunction,
         graph: Graph,
         local_names: frozenset[str],
         *,
@@ -28,8 +28,8 @@ class Scope:
         frame: str | None = None,
         variables: frozenset[str] = frozenset(),
     ) -> None:
-        self._names = facts.names
-        self._module = facts.names.module
+        self._facts = facts
+        self._module = facts.module
         self._graph = graph
         self.parent = parent
         self.frame = frame
@@ -137,8 +137,8 @@ class Scope:
         return self._cached_variable(
             f"cell:{name}",
             line,
-            lambda: self._global_node(self._names.find(name), line),
-            main_type(self._names.find(name).kinds),
+            lambda: self._global_node(self._facts.name(name), line),
+            main_type(self._facts.name(name).kinds),
             cell=True,
         )
 
@@ -192,7 +192,7 @@ class Scope:
         if self.parent is not None:
             with self._graph.inside(self.parent.frame):
                 return self.parent.global_value(dotted, line)
-        name = self._names.find(dotted)
+        name = self._facts.name(dotted)
         pin_type = main_type(name.kinds)
         if name.is_builtin:
             return Value(pin_type, literal=dotted)
@@ -238,8 +238,7 @@ class Scope:
         self, name: GlobalName, line: int, target: SymbolRef | None = None
     ) -> GraphNode:
         node = self._graph.add("var", name.dotted, line, target=target)
-        link = self._names.link(name)
-        node.links = (link,) if link is not None else ()
+        node.links = (name.link,) if name.link is not None else ()
         return node
 
     def _cached_variable(

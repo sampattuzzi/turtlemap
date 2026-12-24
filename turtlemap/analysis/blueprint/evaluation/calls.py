@@ -9,7 +9,7 @@ from turtlemap.analysis.blueprint.canvas import Flow, GraphNode
 from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.text import pin_name, short_name
 from turtlemap.analysis.blueprint.values import Signature, Value
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis.types import UNKNOWN, PinType
 from turtlemap.analysis.workspace.parsed import ParsedModule
 
@@ -24,7 +24,7 @@ class Argument:
 class Calls:
     def __init__(
         self,
-        facts: Facts,
+        facts: ResolvedFunction,
         module: ParsedModule,
         callees: Callees,
         scope: Scope,

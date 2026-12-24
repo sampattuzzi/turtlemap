@@ -1,10 +1,14 @@
 import textwrap
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from turtlemap.analysis.blueprint.canvas import MAX_NODES
 from turtlemap.analysis.blueprint.builder import build_function_graph
 from turtlemap.analysis.resolution.declarations import Declarations
+from turtlemap.analysis.resolution.resolved import resolved
 from turtlemap.analysis.resolution.resolver import resolve_function
 from turtlemap.analysis.types import TypeSystem
 from turtlemap.analysis.workspace.parsed import ParsedFunction, ParsedModule
@@ -139,7 +143,7 @@ def make_function_graph(
     types: TypeSystem, module: ParsedModule, function: ParsedFunction
 ) -> dict[str, Any]:
     facts = resolve_function(Declarations(types), module, function)
-    return build_function_graph(facts, module, function)
+    return build_function_graph(resolved(facts), module, function)
 
 
 def make_graph(
@@ -860,6 +864,41 @@ def test_builds_well_formed_graphs_for_every_function_of_a_realistic_module(
             assert not any(
                 "Not drawn" in node.get("note", "") for node in graph["nodes"]
             ), function.qualname
+
+
+def test_drawing_uses_only_what_was_resolved_beforehand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace, types = make_workspace(
+        tmp_path,
+        {"shop/basket.py": REALISTIC_MODULE, "shop/pricing.py": PRICING_MODULE},
+    )
+    modules = [workspace.module(path) for path in workspace.index.files]
+    ready = [
+        (resolved(resolve_function(Declarations(types), module, function)), function)
+        for module in modules
+        if module is not None
+        for function in module.functions.values()
+    ]
+    for source in (Workspace, TypeSystem, Declarations):
+        for name, member in list(vars(source).items()):
+            if callable(member) and not name.startswith("__"):
+                monkeypatch.setattr(source, name, make_forbidden(name))
+
+    assert ready
+    for found, function in ready:
+        graph = build_function_graph(found, found.module, function)
+        expect_well_formed(graph)
+        assert not any(
+            "Not drawn" in node.get("note", "") for node in graph["nodes"]
+        ), function.qualname
+
+
+def make_forbidden(name: str) -> Callable[..., None]:
+    def forbidden(*args: object, **options: object) -> None:
+        raise AssertionError(f"{name} was looked up while drawing")
+
+    return forbidden
 
 
 def test_draws_each_step_of_a_calculation_as_its_own_node(tmp_path: Path) -> None:

@@ -13,7 +13,7 @@ from turtlemap.analysis.blueprint.evaluation.operations import Operations
 from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.syntax import Form
 from turtlemap.analysis.blueprint.values import CALLABLE, NONE, Value
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis.types import UNKNOWN, PinType
 from turtlemap.analysis.workspace.parsed import ParsedModule
 
@@ -32,7 +32,7 @@ class Nested(Protocol):
 class Expressions:
     def __init__(
         self,
-        facts: Facts,
+        facts: ResolvedFunction,
         module: ParsedModule,
         callees: Callees,
         scope: Scope,
@@ -176,7 +176,7 @@ class Expressions:
         inputs = [
             (name, self._scope.value_of(name, expression.line))
             for name in _free_names(expression)
-            if name in self._scope.env or self._facts.names.starts_at_variable(name)
+            if name in self._scope.env or self._facts.starts_at_variable(name)
         ]
         node = self._graph.add("ext", title, expression.line, code=code)
         for name, value in inputs:

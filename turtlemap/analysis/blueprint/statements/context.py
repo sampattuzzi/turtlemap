@@ -1,5 +1,5 @@
 from turtlemap.analysis import model as m
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis.workspace.parsed import (
     ParsedFunction,
     ParsedModule,
@@ -20,7 +20,7 @@ from turtlemap.analysis.blueprint.scope import Scope
 class BuildContext:
     def __init__(
         self,
-        facts: Facts,
+        facts: ResolvedFunction,
         module: ParsedModule,
         function: ParsedFunction,
         *,

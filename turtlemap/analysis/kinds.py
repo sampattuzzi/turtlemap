@@ -14,6 +14,7 @@ class Kind:
     annotation: Annotation | None = field(default=None, compare=False, repr=False)
     returns: "tuple[Kind, ...] | None" = field(default=None, compare=False, repr=False)
     is_async: bool = field(default=False, compare=False, repr=False)
+    is_bare: bool = field(default=False, compare=False, repr=False)
 
 
 Kinds = tuple[Kind, ...]
@@ -47,6 +48,22 @@ def item_of(types: TypeSystem, kinds: Kinds, key: m.Expr) -> Kinds:
     if isinstance(key, m.Slice):
         return kinds
     return joined(_item(types, kind, key) for kind in kinds)
+
+
+def filled(types: TypeSystem, kinds: Kinds, declared: Kinds) -> Kinds:
+    if not declared or not any(kind.is_bare for kind in kinds):
+        return kinds
+    holding = {
+        kind.type.cat: _annotated(
+            types, _unwrapped(*kind.annotation), kind.annotation[1]
+        )
+        for kind in declared
+        if kind.annotation is not None and _container(kind) is not None
+    }
+    return joined(
+        holding.get(kind.type.cat, (kind,)) if kind.is_bare else (kind,)
+        for kind in kinds
+    )
 
 
 def _vagueness(pin: PinType) -> int:

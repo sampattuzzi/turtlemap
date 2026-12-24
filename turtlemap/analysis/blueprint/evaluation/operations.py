@@ -4,7 +4,7 @@ from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.canvas import Graph
 from turtlemap.analysis.blueprint.syntax import Form, infix
 from turtlemap.analysis.blueprint.text import pin_name
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis.blueprint.values import Value
 
 _LOGICAL: dict[str, str] = {"and": "AND", "or": "OR", "??": "??"}
@@ -31,7 +31,7 @@ _COMPARISONS: dict[str, str] = {
 class Operations:
     def __init__(
         self,
-        facts: Facts,
+        facts: ResolvedFunction,
         graph: Graph,
         evaluate: Callable[[m.Expr], Value],
         text: Callable[[m.Node], str],

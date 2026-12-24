@@ -3,9 +3,15 @@ from dataclasses import dataclass, field, replace
 
 from turtlemap.analysis import model as m
 from turtlemap.analysis.blueprint.values import Signature, Value
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
+from turtlemap.analysis.resolution.shapes import CallShape
 from turtlemap.analysis.types import UNKNOWN, PinType
-from turtlemap.analysis.workspace.parsed import ExternalRef, ParsedModule, SymbolRef
+from turtlemap.analysis.workspace.parsed import (
+    ExternalRef,
+    ParsedModule,
+    Resolved,
+    SymbolRef,
+)
 from turtlemap.languages.language import Profile
 
 CHOSEN_CLASS = "class"
@@ -31,13 +37,13 @@ class Callee:
 
 
 class Callees:
-    def __init__(self, facts: Facts, module: ParsedModule) -> None:
+    def __init__(self, facts: ResolvedFunction, module: ParsedModule) -> None:
         self._facts = facts
         self._module = module
         self._profile = module.language.profile
 
     def local(self, call: m.Call, name: str, value: Value) -> Callee:
-        made = self._facts.callee(call)
+        made = self._target(call)
         if isinstance(made, SymbolRef):
             constructor = self._constructor(call, made)
             if value.node is None or name in self._profile.receiver_names:
@@ -65,8 +71,7 @@ class Callees:
         )
 
     def global_callee(self, call: m.Call, dotted: str) -> Callee:
-        names = self._facts.names
-        if "." in dotted and names.starts_at_variable(dotted):
+        if "." in dotted and self._facts.starts_at_variable(dotted):
             receiver, _, method = dotted.rpartition(".")
             assert isinstance(call.func, m.Member)
             held = Value(self._facts.type_of(call.func.value), literal=receiver)
@@ -77,12 +82,12 @@ class Callees:
                 pure=method in self._profile.pure_methods,
             )
         pure = self._is_pure(dotted)
-        name = names.find(dotted)
-        found = self._facts.callee(call)
+        name = self._facts.name(dotted)
+        found = self._target(call)
         if isinstance(found, SymbolRef) and name.is_whole:
             if name.is_class:
                 return self._constructor(call, found)
-            return self._function(call, "call", dotted, found, pure=pure, bound=False)
+            return self._function(call, "call", dotted, found, pure=pure)
         result = self._facts.type_of(call)
         if isinstance(found, ExternalRef):
             external = external_name(found)
@@ -110,10 +115,10 @@ class Callees:
     def _method(
         self, call: m.Call, title: str, receiver: Value, *, pure: bool
     ) -> Callee:
-        found = self._facts.callee(call)
+        found = self._target(call)
         if isinstance(found, SymbolRef):
             return replace(
-                self._function(call, "method", title, found, pure=pure, bound=True),
+                self._function(call, "method", title, found, pure=pure),
                 receiver=receiver,
             )
         return Callee(
@@ -125,7 +130,7 @@ class Callees:
         )
 
     def _constructor(self, call: m.Call, ref: SymbolRef) -> Callee:
-        shape = self._facts.shape_of(ref)
+        shape = self._shape(call)
         name = ref.sym.rsplit(".", 1)[-1]
         return Callee(
             "make",
@@ -147,9 +152,8 @@ class Callees:
         ref: SymbolRef,
         *,
         pure: bool,
-        bound: bool,
     ) -> Callee:
-        shape = self._facts.shape_of(ref, bound=bound)
+        shape = self._shape(call)
         return Callee(
             kind,
             title,
@@ -162,8 +166,16 @@ class Callees:
             is_async=shape.is_async,
         )
 
+    def _target(self, call: m.Call) -> Resolved | None:
+        found = self._facts.call(call)
+        return found.target if found is not None else None
+
+    def _shape(self, call: m.Call) -> CallShape:
+        found = self._facts.call(call)
+        return found.shape if found is not None else CallShape()
+
     def _is_pure(self, dotted: str) -> bool:
-        name = self._facts.names.find(dotted)
+        name = self._facts.name(dotted)
         if isinstance(name.resolved, SymbolRef):
             return name.is_class and name.is_whole
         if isinstance(name.resolved, ExternalRef):

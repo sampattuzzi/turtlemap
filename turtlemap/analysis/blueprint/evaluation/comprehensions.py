@@ -10,7 +10,7 @@ from turtlemap.analysis.blueprint.text import LABEL_LIMIT, shorten
 from turtlemap.analysis.blueprint.values import BOOL, Value
 from turtlemap.analysis.types import PinType
 from turtlemap.analysis.resolution.expressions import gathered
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.languages.language import ComprehensionShape, Profile
 
 KEEP_IF = "keep if"
@@ -29,7 +29,7 @@ class _Clause:
 class Comprehensions:
     def __init__(
         self,
-        facts: Facts,
+        facts: ResolvedFunction,
         profile: Profile,
         scope: Scope,
         flow: Flow,

@@ -7,7 +7,7 @@ from turtlemap.analysis.blueprint.syntax import Form
 from turtlemap.analysis.blueprint.scope import Scope
 from turtlemap.analysis.blueprint.text import pin_name
 from turtlemap.analysis.blueprint.values import Value
-from turtlemap.analysis.resolution.facts import Facts
+from turtlemap.analysis.resolution.resolved import ResolvedFunction
 from turtlemap.analysis.types import PinType
 from turtlemap.analysis.workspace.parsed import SymbolRef
 from turtlemap.languages.language import Profile
@@ -18,7 +18,7 @@ _BaseKey = tuple[str | None, str | None, str | None, str | None]
 class AttributeReads:
     def __init__(
         self,
-        facts: Facts,
+        facts: ResolvedFunction,
         profile: Profile,
         scope: Scope,
         graph: Graph,
@@ -41,9 +41,7 @@ class AttributeReads:
         if (
             isinstance(base, m.Name)
             and not self._scope.is_local(base.id)
-            and not self._facts.names.starts_at_variable(
-                m.dotted_name(expression) or ""
-            )
+            and not self._facts.starts_at_variable(m.dotted_name(expression) or "")
         ):
             return self._scope.global_value(
                 f"{base.id}.{'.'.join(attributes)}", expression.line

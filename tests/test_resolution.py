@@ -1,4 +1,3 @@
-import ast
 from collections.abc import Callable
 from pathlib import Path
 from textwrap import dedent
@@ -7,11 +6,11 @@ from typing import Any
 import pytest
 
 from turtlemap.analysis import model as m
-from turtlemap.analysis.blueprint import builder
 from turtlemap.analysis.blueprint.builder import build_function_graph
 from turtlemap.analysis.project import Project
 from turtlemap.analysis.resolution.expressions import Expressions
 from turtlemap.analysis.resolution.facts import Facts, Reference
+from turtlemap.analysis.resolution.resolved import resolved
 from turtlemap.analysis.resolution.resolver import resolve_function
 from turtlemap.analysis.resolution.targets import target_id
 
@@ -36,20 +35,6 @@ HOMES = """
         def heat(self) -> int:
             return 2
 """
-
-LOOKUPS = {
-    "base_classes",
-    "class_ancestry",
-    "class_type",
-    "declarations",
-    "find_constructor",
-    "find_method",
-    "parsed_class",
-    "parsed_function",
-    "reads_as_property",
-    "resolve",
-    "resolver",
-}
 
 
 def test_a_value_set_in_a_branch_is_read_with_the_type_it_has_there(
@@ -228,16 +213,42 @@ def test_every_link_a_blueprint_shows_is_one_the_map_has(tmp_path: Path) -> None
     } <= shown_links(graph)
 
 
-def test_the_blueprint_looks_nothing_up_for_itself() -> None:
-    folder = Path(builder.__file__).parent
-    found = [
-        f"{path.name}:{node.lineno} {node.attr}"
-        for path in folder.rglob("*.py")
-        for node in ast.walk(ast.parse(path.read_text()))
-        if isinstance(node, ast.Attribute) and node.attr in LOOKUPS
-    ]
+@pytest.mark.parametrize("empty", ["[]", "list()"])
+def test_an_annotated_list_emptied_later_still_holds_what_it_was_declared_to(
+    tmp_path: Path, empty: str
+) -> None:
+    graph = make_graph(
+        tmp_path,
+        f"""
+        def warm(kept: list[Room] | None) -> int:
+            kept = {empty}
+            for one in kept:
+                one.heat()
+            return 0
+        """,
+    )
 
-    assert found == []
+    assert the_node(graph, "one.heat")["links"] == ["m:main.py:Room.heat"]
+
+
+def test_setting_something_in_a_library_draws_no_node_for_the_library(
+    tmp_path: Path,
+) -> None:
+    graph = make_graph(
+        tmp_path,
+        """
+        import providers
+
+
+        def warm(rules: str) -> None:
+            providers.mail.Yahoo.rules = rules
+        """,
+    )
+
+    assert [node["title"] for node in graph["nodes"]] == [
+        "warm",
+        "Set providers.mail.Yahoo.rules",
+    ]
 
 
 def make_project(tmp_path: Path, source: str) -> Project:
@@ -262,7 +273,7 @@ def make_graph(tmp_path: Path, source: str) -> dict[str, Any]:
     facts, project = make_facts(tmp_path, source)
     module = project.workspace.module("main.py")
     assert module is not None
-    return build_function_graph(facts, module, module.functions["warm"])
+    return build_function_graph(resolved(facts), module, module.functions["warm"])
 
 
 def make_failing_on(name: str) -> Callable[[Expressions, m.Expr], Any]:

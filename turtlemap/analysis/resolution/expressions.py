@@ -6,6 +6,7 @@ from turtlemap.analysis.kinds import (
     Kind,
     Kinds,
     element_of,
+    filled,
     item_of,
     joined,
     known,
@@ -76,6 +77,12 @@ class Expressions:
 
     def bind(self, target: m.Expr, kinds: Kinds) -> None:
         if isinstance(target, m.Name):
+            owner = self.scope.owner(target.id)
+            if owner is None:
+                self._names.find(target.id)
+            else:
+                declared = owner.declared.get(target.id, ())
+                kinds = filled(self._types, kinds, declared)
             self.scope.bind(target.id, kinds)
             self._facts.record(target, kinds or self.scope.value(target.id) or ())
         elif isinstance(target, m.Spread):
@@ -148,8 +155,7 @@ class Expressions:
         while isinstance(current, m.Member):
             dotted = m.dotted_name(current)
             if dotted is not None and not current.store:
-                constant = self._declarations.constant(self._module, dotted)
-                self._facts.refer(current, "reads", constant)
+                self._facts.refer(current, "reads", self._names.find(dotted).constant)
             current = current.value
         if isinstance(current, m.Name):
             self._refer_to_global(current, current.id)
@@ -207,7 +213,7 @@ class Expressions:
     def _call_global(self, call: m.Call, dotted: str, *, awaited: bool) -> Kinds:
         name = self._names.find(dotted)
         if name.resolved is not None:
-            return self._run(call, name.resolved, awaited=awaited)
+            return self._run(call, name.resolved, awaited=awaited, bound=False)
         if name.is_builtin:
             return _listed(self._profile.builtin_results.get(dotted))
         if name.resolved is None and self._names.starts_at_variable(dotted):
@@ -230,7 +236,10 @@ class Expressions:
         ]
         if methods:
             return joined(
-                [self._run(call, method, awaited=awaited) for method in methods]
+                [
+                    self._run(call, method, awaited=awaited, bound=True)
+                    for method in methods
+                ]
             )
         if function.attr in self._profile.same_type_methods and receivers:
             return receivers
@@ -240,20 +249,24 @@ class Expressions:
         results: list[Kinds] = []
         for kind in called:
             if kind.type.cat == "class" and kind.type.ref is not None:
-                results.append(self._run(call, kind.type.ref, awaited=awaited))
+                results.append(
+                    self._run(call, kind.type.ref, awaited=awaited, bound=False)
+                )
             elif kind.returns is not None:
                 waiting = kind.is_async and not awaited
                 results.append(self._awaitable() if waiting else kind.returns)
         return joined(results)
 
-    def _run(self, call: m.Call, target: Resolved, *, awaited: bool) -> Kinds:
+    def _run(
+        self, call: m.Call, target: Resolved, *, awaited: bool, bound: bool
+    ) -> Kinds:
         workspace = self._declarations.workspace
         if isinstance(target, SymbolRef) and workspace.parsed_class(target) is not None:
-            self._facts.record_callee(call, target)
+            self._facts.record_callee(call, target, bound=bound)
             self._facts.refer(call, "creates", target)
             self._facts.refer(call, "creates", workspace.find_constructor(target))
             return known(self._types.class_type(target))
-        self._facts.record_callee(call, target)
+        self._facts.record_callee(call, target, bound=bound)
         self._facts.refer(call, "calls", target)
         if not isinstance(target, SymbolRef):
             return ()
@@ -310,10 +323,12 @@ class Expressions:
         label, category = self._profile.sequence_kinds.get(
             expression.kind, (expression.kind, "list")
         )
-        return self._made(expression, PinType(label, category))
+        self.visit(m.children(expression))
+        return (Kind(PinType(label, category), is_bare=True),)
 
     def _mapping(self, expression: m.Mapping) -> Kinds:
-        return self._made(expression, PinType(*self._profile.mapping_kind))
+        self.visit(m.children(expression))
+        return (Kind(PinType(*self._profile.mapping_kind), is_bare=True),)
 
     def _interpolation(self, expression: m.Interpolation) -> Kinds:
         if expression.spec is not None:
@@ -357,7 +372,7 @@ def gathered(shape: ComprehensionShape, elements: list[PinType]) -> PinType:
 
 
 def _listed(entry: tuple[str, str] | None) -> Kinds:
-    return known(PinType(*entry)) if entry is not None else ()
+    return (Kind(PinType(*entry), is_bare=True),) if entry is not None else ()
 
 
 def _on(

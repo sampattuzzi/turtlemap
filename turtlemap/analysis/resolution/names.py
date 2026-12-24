@@ -1,8 +1,8 @@
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from turtlemap.analysis.kinds import Kind, Kinds, known
 from turtlemap.analysis.resolution.declarations import ConstantRef, Declarations
-from turtlemap.analysis.resolution.targets import target_id
 from turtlemap.analysis.types import PinType
 from turtlemap.analysis.workspace.parsed import (
     ExternalRef,
@@ -22,6 +22,7 @@ class GlobalName:
     is_builtin: bool = False
     is_class: bool = False
     constant: ConstantRef | None = None
+    link: str | None = None
 
     @property
     def is_whole(self) -> bool:
@@ -46,17 +47,11 @@ class GlobalNames:
             self._found[dotted] = found
         return found
 
-    def link(self, name: GlobalName) -> str | None:
-        return target_id(self.declarations.workspace, name.constant or name.resolved)
+    def found(self) -> Iterable[GlobalName]:
+        return self._found.values()
 
     def starts_at_variable(self, dotted: str) -> bool:
-        head = dotted.split(".")[0]
-        return (
-            head in self.module.variables
-            and head not in self.module.imports
-            and dotted not in self.module.functions
-            and dotted not in self.module.classes
-        )
+        return starts_at_variable(self.module, dotted)
 
     def _find(self, dotted: str) -> GlobalName:
         head = dotted.split(".")[0]
@@ -94,6 +89,16 @@ class GlobalNames:
         if GlobalName(dotted, ref, ()).is_whole:
             return (Kind(replace(class_type, cat="class")),)
         return known(class_type) if class_type.cat == "enum" else ()
+
+
+def starts_at_variable(module: ParsedModule, dotted: str) -> bool:
+    head = dotted.split(".")[0]
+    return (
+        head in module.variables
+        and head not in module.imports
+        and dotted not in module.functions
+        and dotted not in module.classes
+    )
 
 
 def _external_kinds(dotted: str) -> Kinds:
