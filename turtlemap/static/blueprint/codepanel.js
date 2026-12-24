@@ -123,8 +123,12 @@ export function wireDetails(ex, wires, ctx) {
   const end = (v, key) => el('button', { class: 'link-end', 'data-node-link': v.data.id, title: 'Show this node', onclick: () => ctx.focus(v.data.id) }, `${plain(v.data.kind === 'entry' ? 'start' : v.data.title || v.data.kind)}${key.replace(/^(out|in):/, '') && !['then', 'exec-in', 'start'].includes(key) ? ` › ${plain(key.replace(/^(out|in):/, ''))}` : ''}`);
   for (const w of wires) {
     ex.append(el('div', { class: 'wire-ends' }, end(w.a, w.ak), el('span', { class: 'udim' }, ' → '), end(w.b, w.bk)));
-    ex.append(w.cls === 'exec' ? el('p', { class: 'udim' }, 'Runs next, in this order') : el('p', { class: 'wire-kind' }, w.cls === 'cell' ? 'the variable itself · ' : null, w.type ? typeLinks(w.type, ctx) : 'Any'));
+    ex.append(w.cls === 'exec' ? el('p', { class: 'udim' }, 'Runs next, in this order') : el('p', { class: 'wire-kind' }, w.cls === 'cell' ? 'the variable itself · ' : null, carriedType(w) ? typeLinks(carriedType(w), ctx) : 'Any'));
   }
+}
+function carriedType(w) {
+  const used = w.cls === 'cell' && (w.b.data.ins || []).find((p) => `in:${p.name}` === w.bk);
+  return used ? used.type : w.type;
 }
 function explainSymbol(ex, sym, ctx) {
   ex.append(el('div', { class: 'kind' }, symbolKindLabel(sym)), el('h2', {}, sym.qual));
